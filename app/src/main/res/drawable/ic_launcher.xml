@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FF0E1A24" android:pathData="M0,0h108v108h-108z" />
+    <!-- strap -->
+    <path android:fillColor="#FF2A3B48" android:pathData="M42,14h24v16h-24z M42,78h24v16h-24z" />
+    <!-- case -->
+    <path android:fillColor="#FF00C2A8" android:pathData="M36,28h36a8,8 0,0 1,8 8v36a8,8 0,0 1,-8 8h-36a8,8 0,0 1,-8 -8v-36a8,8 0,0 1,8 -8z" />
+    <path android:fillColor="#FF0E1A24" android:pathData="M39,32h30a5,5 0,0 1,5 5v34a5,5 0,0 1,-5 5h-30a5,5 0,0 1,-5 -5v-34a5,5 0,0 1,5 -5z" />
+    <!-- pulse line -->
+    <path android:strokeColor="#FFFF5A6E" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M38,56h9l4,-9l6,18l4,-9h9" />
+</vector>

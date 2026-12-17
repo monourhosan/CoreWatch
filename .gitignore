@@ -1,0 +1,19 @@
+# Build output
+.gradle/
+.kotlin/
+build/
+*.apk
+*.aab
+
+# Machine-specific
+local.properties
+.idea/
+*.iml
+
+# Signing keys and captures
+*.jks
+*.keystore
+btsnoop*.log
+bugreport*.zip
+
+__pycache__/

@@ -11,6 +11,8 @@ new chat. Start a new chat with: *"Read README.md in D:\All App\watch and contin
 - The maker's app: OnWear Pro (`com.linwear.top`) 1.5.1.35. Its protocol was decoded from its own
   code, pulled from the user's phone (see "Reverse-engineering material").
 - Package: `com.corewatch.companion` · project folder `D:\All App\watch`
+- GitHub (public): https://github.com/monourhosan/CoreWatch, branch `main`. Build output, APKs and
+  `local.properties` are left out by `.gitignore`.
 
 ---
 
@@ -263,5 +265,3 @@ Also: Oppo/Realme phones freeze the app when the screen goes off. `WatchLinkServ
   - `extract_class.py <dump> <out> <Lpkg/Class>` copies one class out of a big dump.
   - `whichclass.py <dump> <line>` tells which method a line of a dump belongs to.
 - `tools\btsnoop_parse.py` parses an Android Bluetooth HCI snoop log, if a capture of OnWear is ever needed.
-#   C o r e W a t c h  
- 

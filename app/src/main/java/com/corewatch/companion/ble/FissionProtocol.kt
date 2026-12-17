@@ -1,0 +1,733 @@
+package com.corewatch.companion.ble
+
+import android.os.Handler
+import android.os.Looper
+import com.corewatch.companion.data.Reading
+import com.corewatch.companion.data.ReadingType
+import com.corewatch.companion.data.SleepSegment
+import com.corewatch.companion.data.SleepStage
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.UUID
+
+/** Today's totals as the watch reports them (big-data command 0x0102). */
+data class TodaySummary(
+    val steps: Int,
+    val calories: Int,
+    val distanceM: Int,
+    val heartRate: Int?,
+    val maxHeartRate: Int?,
+    val minHeartRate: Int?,
+    val spo2: Int?,
+    val systolic: Int?,
+    val diastolic: Int?,
+    val battery: Int?,
+    val time: Long = System.currentTimeMillis(),
+)
+
+/**
+ * Protocol used by OnWear Pro for "Fission" based watches such as the XINJI-C1 / CORE C1.
+ * Decoded from the com.szfission.wear.sdk classes in OnWear Pro 1.5.1.35.
+ *
+ * Two channels on service c2e6ffb0-e966-1000-8000-bef9c223df6a:
+ *
+ * AT channel: write ffb3, replies on ffb4. ASCII "AT+XXX?\0" reads, "AT+XXX:value\0" sets.
+ *   Replies look like "AT+GBS:87,0".
+ *
+ * Big-data channel: write ffb1, replies on ffb2.
+ *   Request: 20 bytes  FF FF 42 47 01 00 | cmd(2, BE) | 00 00 | begin(4, BE) end(4, BE) | checksum(2)
+ *            checksum = bitwise NOT of the byte sum (high byte, low byte), computed with the checksum bytes at 0.
+ *   Reply:   20-byte header with cmd | 0x8000 at [6..8] and the content length at [8..10] (BE),
+ *            then packets of [2-byte sequence][content...] until the length is reached.
+ *   Values inside the content are little-endian.
+ */
+class FissionProtocol(
+    private val loadBindKey: () -> String? = { null },
+    private val saveBindKey: (String) -> Unit = {},
+) : WatchProtocol {
+    override val name = "Fission (OnWear Pro)"
+
+    private lateinit var link: WatchLink
+    private val handler = Handler(Looper.getMainLooper())
+
+    private var connected = false
+    private var handshakeDone = false
+    private var bound = false
+
+    // Big-data request queue: one request in flight at a time.
+    private data class BigRequest(val cmd: Int, val begin: Long?, val end: Long?)
+    private val queue = ArrayDeque<BigRequest>()
+    private var inFlight: BigRequest? = null
+
+    // Reply being assembled.
+    private var replyCmd = 0
+    private var replyLength = 0
+    private var reply = ByteArray(0)
+    private var replyIndex = 0
+
+    override fun attach(link: WatchLink) {
+        this.link = link
+    }
+
+    override fun onConnected(characteristics: List<GattCharInfo>) {
+        connected = true
+        handshakeDone = false
+        bound = false
+        queue.clear()
+        inFlight = null
+        at("AT+MTU?")
+        // If the watch never answers the MTU query, carry on anyway.
+        handler.postDelayed({ if (connected && !handshakeDone) finishHandshake(null) }, 3_000)
+    }
+
+    override fun onDisconnected() {
+        if (upload != null) failUpload("the watch disconnected")
+        connected = false
+        handshakeDone = false
+        queue.clear()
+        inFlight = null
+        handler.removeCallbacksAndMessages(null)
+    }
+
+    private fun finishHandshake(mtu: String?) {
+        if (handshakeDone) return
+        handshakeDone = true
+        atMtu = mtu?.trim()?.toIntOrNull()
+        if (mtu != null) at("AT+MTU:$mtu")
+        at("AT+SPS:AND")
+        // Bind: the watch only hands out health data to a phone app that has bound to it.
+        at("AT+BDQ:${bindKey()}")
+        handler.postDelayed({ if (connected && !bound) onBound("no reply") }, 4_000)
+    }
+
+    private fun onBound(result: String) {
+        if (bound) return
+        bound = true
+        link.log("Bind result: $result")
+        at("AT+SUT:${System.currentTimeMillis() / 1000}")
+        requestSync()
+        handler.postDelayed(periodicSync, SYNC_INTERVAL_MS)
+    }
+
+    /**
+     * Same key scheme as OnWear Pro: "r,k" where r is a random 0..9999 and k = (r + sum of the MAC bytes) % 1000000.
+     * Generated once and reused so the watch keeps recognising this phone.
+     */
+    private fun bindKey(): String {
+        loadBindKey()?.takeIf { it.isNotBlank() }?.let { return it }
+        val mac = link.deviceAddress?.replace(":", "") ?: return "0,0"
+        val r = (System.currentTimeMillis() % 10_000).toInt()
+        val sum = mac.chunked(2).sumOf { it.toInt(16) }
+        val key = "$r,${(r + sum) % 1_000_000}"
+        saveBindKey(key)
+        return key
+    }
+
+    private val periodicSync: Runnable = object : Runnable {
+        override fun run() {
+            if (!connected) return
+            requestSync()
+            handler.postDelayed(this, SYNC_INTERVAL_MS)
+        }
+    }
+
+    override fun requestSync() {
+        if (!connected || !bound || upload != null) return
+        // A sync is already running, or one finished moments ago.
+        if (inFlight != null || queue.isNotEmpty()) return
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastSyncStart < 20_000) return
+        lastSyncStart = nowMs
+        at("AT+GBS?")
+        val now = nowMs / 1000
+        // Whole local days, so the steps day-total can be turned into per-interval counts.
+        // The first sync after the app starts reaches back a week; later ones only to yesterday.
+        val daysBack = if (fullHistoryDone) 1L else 7L
+        val from = LocalDate.now().minusDays(daysBack).atStartOfDay(ZoneId.systemDefault()).toEpochSecond()
+        fullHistoryDone = true
+        // Screen size and chip type, needed to build watch faces.
+        if (screenInfo == null) enqueue(BigRequest(CMD_HARDWARE_INFO, null, null))
+        enqueue(BigRequest(CMD_MEASURE_INFO, null, null))
+        enqueue(BigRequest(CMD_HEART_RATE_RECORD, from, now))
+        enqueue(BigRequest(CMD_STEPS_RECORD, from, now))
+        enqueue(BigRequest(CMD_SPO2_RECORD, from, now))
+        enqueue(BigRequest(CMD_BLOOD_PRESSURE_RECORD, from, now))
+        // Sleep: always the last week, so each night's record (which the watch can still revise in the morning) is refreshed.
+        val sleepFrom = LocalDate.now().minusDays(7).atStartOfDay(ZoneId.systemDefault()).toEpochSecond() - 12 * 3600
+        enqueue(BigRequest(CMD_SLEEP_RECORD, sleepFrom, now))
+        // The most recent night, which the watch may not have filed in its history yet.
+        enqueue(BigRequest(CMD_CUR_SLEEP_RECORD, null, null))
+    }
+
+    private var lastSyncStart = 0L
+    private var fullHistoryDone = false
+
+    // ---------------- AT channel ----------------
+
+    private fun at(command: String) {
+        link.send(AT_WRITE, (command + "\u0000").toByteArray(Charsets.US_ASCII))
+    }
+
+    private fun onAtReply(text: String) {
+        val body = text.trimEnd('\u0000').trim()
+        if (!body.startsWith("AT+")) return
+        val name = body.substring(3).substringBefore(':')
+        val value = body.substringAfter(':', "")
+        when (name) {
+            "MTU" -> if (!handshakeDone) finishHandshake(value.takeIf { it.isNotBlank() })
+            "GBS" -> value.substringBefore(',').toIntOrNull()?.let { link.emit(WatchEvent.Battery(it)) }
+            "GSV" -> link.emit(WatchEvent.Info("Firmware", value))
+            "BDQ", "GBK", "CSC", "AUT" -> if (!bound) onBound("$name:$value") else link.log("$name:$value")
+            "SUM" -> onUploadReady(value)
+            // File-transfer state: "25,1" = ready for face data, "25,0" = left that mode.
+            // "23,<percent>" = transfer progress (logged every 25 %), anything else is logged as it is.
+            "FSS" -> when {
+                value.startsWith("25,") -> onTransferMode(value.endsWith(",1"))
+                value.startsWith("23,") -> value.substringAfter(",").toIntOrNull()?.let { pc ->
+                    if (pc % 25 == 0 && pc != lastFssPercent) link.log("Watch reports $pc% received")
+                    lastFssPercent = pc
+                }
+                else -> link.log("FSS:$value")
+            }
+        }
+    }
+
+    // ---------------- Big-data channel ----------------
+
+    private fun enqueue(r: BigRequest) {
+        if (queue.none { it.cmd == r.cmd } && inFlight?.cmd != r.cmd) queue.addLast(r)
+        if (inFlight == null) sendNext()
+    }
+
+    private fun sendNext() {
+        val next = queue.removeFirstOrNull() ?: run { inFlight = null; return }
+        inFlight = next
+        link.send(BIG_WRITE, buildRequest(next.cmd, next.begin, next.end))
+        handler.removeCallbacks(requestTimeout)
+        handler.postDelayed(requestTimeout, 8_000)
+    }
+
+    private val requestTimeout = Runnable {
+        inFlight?.let { link.log("No reply to %04X".format(it.cmd)) }
+        inFlight = null
+        replyLength = 0
+        sendNext()
+    }
+
+    private fun requestDone() {
+        handler.removeCallbacks(requestTimeout)
+        inFlight = null
+        handler.postDelayed({ sendNext() }, 150)
+    }
+
+    private fun onBigData(b: ByteArray) {
+        val isHeader = b.size >= 10 && b[0] == 0xFF.toByte() && b[1] == 0xFF.toByte() && b[2] == 0x42.toByte() && b[3] == 0x47.toByte()
+        if (isHeader && upload != null && b.size >= 18 && (b[6].toInt() and 0xFF) == 0x83 && (b[7].toInt() and 0xFF) == (upload!!.cmd and 0xFF)) {
+            onBlockAck(b)
+            return
+        }
+        if (isHeader) {
+            replyCmd = ((b[6].toInt() and 0xFF) shl 8) or (b[7].toInt() and 0xFF)
+            replyLength = ((b[8].toInt() and 0xFF) shl 8) or (b[9].toInt() and 0xFF)
+            reply = ByteArray(replyLength)
+            replyIndex = 0
+            if (replyLength == 0) {
+                link.log("Reply %04X: no data".format(replyCmd))
+                requestDone()
+            }
+            return
+        }
+        if (replyLength == 0 || b.size <= 2) return
+        val n = minOf(b.size - 2, replyLength - replyIndex)
+        System.arraycopy(b, 2, reply, replyIndex, n)
+        replyIndex += n
+        if (replyIndex >= replyLength) {
+            val content = reply
+            val cmd = replyCmd
+            replyLength = 0
+            runCatching { decode(cmd, content) }.onFailure { link.log("Decode %04X failed: ${it.message}".format(cmd)) }
+            requestDone()
+        }
+    }
+
+    override fun onNotification(characteristic: UUID, bytes: ByteArray): Boolean = when (characteristic) {
+        AT_NOTIFY -> { onAtReply(String(bytes, Charsets.US_ASCII)); true }
+        BIG_NOTIFY, STREAM_NOTIFY -> { onBigData(bytes); true }
+        else -> false
+    }
+
+    // ---------------- Watch-face upload ----------------
+    //
+    // As OnWear Pro does it (FissionSdkBleManage.startDial with type 3):
+    //  1. AT+SUM:20 asks the watch to get ready for a custom face; it answers AT+SUM:<n>.
+    //  2. The packed file goes in 2048-byte blocks with big-data command 03F3. The 20-byte header carries
+    //     [offset BE4][block count BE2][block number BE2] and the payload length (block + 2-byte checksum).
+    //     The payload follows in packets of [2-byte BE running byte count][data], and the whole frame is
+    //     cut into MTU-sized writes.
+    //  3. The watch acknowledges each block with an 83F3 header holding its progress; then the next block goes.
+
+    private class Upload(val data: ByteArray, val cmd: Int) {
+        val blocks = (data.size + DIAL_BLOCK - 1) / DIAL_BLOCK
+        var next = 0
+        var accepted = false
+        var started = false
+        var tries = 0
+    }
+
+    private var upload: Upload? = null
+    private var atMtu: Int? = null
+    private var lastFssPercent = -1
+    private var screenInfo: ScreenInfo? = null
+
+    override val supportsWatchFaceUpload = true
+    override val screen: ScreenInfo? get() = screenInfo
+
+    override fun uploadWatchFace(file: ByteArray) {
+        check(connected && bound) { "The watch isn't connected" }
+        check(upload == null) { "A watch face is already being sent" }
+        // Realtek watches take the face QuickLZ-framed with command 03F3; the classic face goes as it is with 03F0.
+        val realtek = screenInfo?.chip == 2
+        val data = if (realtek) com.corewatch.companion.face.RtkDial.pack(file) else file
+        link.log("Watch face: ${file.size} bytes, ${data.size} to send, ${(data.size + DIAL_BLOCK - 1) / DIAL_BLOCK} blocks")
+        upload = Upload(data, if (realtek) CMD_DIAL_BLOCK else CMD_DIAL_BLOCK_PLAIN)
+        queue.clear()
+        link.emit(WatchEvent.FaceUpload(0))
+        waitForIdleThenStart(0)
+    }
+
+    /** Lets a health-data reply that is already on its way finish first. */
+    private fun waitForIdleThenStart(waitedMs: Int) {
+        val u = upload ?: return
+        if (inFlight != null && waitedMs < 10_000) {
+            handler.postDelayed({ waitForIdleThenStart(waitedMs + 200) }, 200)
+            return
+        }
+        handler.removeCallbacks(requestTimeout)
+        inFlight = null
+        replyLength = 0
+        at("AT+SUM:20")
+        // Some firmware may not answer; carry on after a while like a reply had come.
+        handler.postDelayed(sumTimeout, 6_000)
+        link.log("Asked the watch to accept a face (AT+SUM:20), ${u.blocks} blocks to send")
+    }
+
+    private val sumTimeout = Runnable { onUploadReady(null) }
+
+    private fun onUploadReady(value: String?) {
+        val u = upload ?: run { link.log("SUM:$value"); return }
+        if (u.started) return
+        handler.removeCallbacks(sumTimeout)
+        val v = value?.trim()?.toIntOrNull()
+        if (value == null) {
+            link.log("No answer to AT+SUM, sending anyway")
+        } else if (v !in setOf(1, 6, 10, 11, 20, 21)) {
+            failUpload("the watch refused (SUM:$value)")
+            return
+        }
+        // The watch switches into transfer mode a moment later (AT+FSS:25,1); data sent before that is lost.
+        u.accepted = true
+        link.log("Watch accepted (SUM:$value), waiting for it to enter transfer mode")
+        handler.postDelayed(fssTimeout, 5_000)
+    }
+
+    private val fssTimeout = Runnable { onTransferMode(true, timedOut = true) }
+
+    private fun onTransferMode(on: Boolean, timedOut: Boolean = false) {
+        val u = upload ?: return
+        if (!on) {
+            if (u.started) failUpload("the watch left transfer mode after block ${u.next}")
+            return
+        }
+        if (!u.accepted || u.started) return
+        handler.removeCallbacks(fssTimeout)
+        if (timedOut) link.log("No transfer-mode signal, sending anyway")
+        u.started = true
+        // Give the watch a moment after switching modes before the first block.
+        handler.postDelayed({ sendBlock() }, 300)
+    }
+
+    private fun sendBlock() {
+        val u = upload ?: return
+        val i = u.next
+        val start = i * DIAL_BLOCK
+        val chunk = u.data.copyOfRange(start, minOf(u.data.size, start + DIAL_BLOCK))
+        val payload = chunk + dialChecksum(chunk)
+
+        val param = ByteArray(8)
+        for (k in 0 until 4) param[k] = (start shr (24 - 8 * k)).toByte()
+        param[4] = (u.blocks shr 8).toByte(); param[5] = u.blocks.toByte()
+        param[6] = ((i + 1) shr 8).toByte(); param[7] = (i + 1).toByte()
+
+        val mtu = minOf(atMtu ?: 244, link.maxWrite).coerceAtLeast(20)
+        // Like OnWear (BleComService.g → b): the 20-byte header is its own write, then the body follows in
+        // MTU-sized writes, each one exactly one [running count][data] packet.
+        val header = frameHeader(u.cmd, payload.size, param)
+        val body = withRunningCounts(payload, mtu)
+        if (u.next < 2 || u.tries > 0) {
+            link.log("Block ${i + 1}/${u.blocks}${if (u.tries > 0) " (retry ${u.tries})" else ""}: header ${header.joinToString(" ") { "%02X".format(it) }}, body ${body.size} bytes in ${(body.size + mtu - 1) / mtu} writes")
+        }
+        link.send(BIG_WRITE, header)
+        var o = 0
+        while (o < body.size) {
+            link.send(BIG_WRITE, body.copyOfRange(o, minOf(body.size, o + mtu)))
+            o += mtu
+        }
+        handler.removeCallbacks(blockTimeout)
+        handler.postDelayed(blockTimeout, 10_000)
+    }
+
+    private val blockTimeout = Runnable {
+        val u = upload ?: return@Runnable
+        if (u.tries < 2) {
+            u.tries++
+            sendBlock()
+        } else {
+            failUpload("no answer from the watch for block ${u.next + 1}")
+        }
+    }
+
+    private fun onBlockAck(b: ByteArray) {
+        val u = upload ?: return
+        handler.removeCallbacks(blockTimeout)
+        u.tries = 0
+        val total = ((b[14].toInt() and 0xFF) shl 8) or (b[15].toInt() and 0xFF)
+        val done = ((b[16].toInt() and 0xFF) shl 8) or (b[17].toInt() and 0xFF)
+        u.next++
+        val percent = (u.next * 100 / u.blocks).coerceIn(0, 100)
+        if (u.next == 1 || u.next == u.blocks || u.next % 10 == 0) {
+            link.log("Face block ${u.next}/${u.blocks} acknowledged (watch: $done/$total)")
+        }
+        if (u.next >= u.blocks) {
+            upload = null
+            link.log("Watch face sent")
+            link.emit(WatchEvent.FaceUpload(100, done = true))
+            return
+        }
+        link.emit(WatchEvent.FaceUpload(percent))
+        sendBlock()
+    }
+
+    private fun failUpload(reason: String) {
+        handler.removeCallbacks(blockTimeout)
+        handler.removeCallbacks(sumTimeout)
+        handler.removeCallbacks(fssTimeout)
+        upload = null
+        link.log("Watch face upload failed: $reason")
+        link.emit(WatchEvent.FaceUpload(0, done = true, error = reason))
+    }
+
+    /** Ones'-complement 16-bit sum of the block, inverted, big-endian (NumberUtil.checkSumDial). */
+    private fun dialChecksum(b: ByteArray): ByteArray {
+        var sum = 0
+        for (x in b) sum += x.toInt() and 0xFF
+        var s = (sum shr 16) + (sum and 0xFFFF)
+        s += s shr 16
+        val v = s.inv() and 0xFFFF
+        return byteArrayOf((v shr 8).toByte(), v.toByte())
+    }
+
+    /** Cuts [data] into packets of [mtu] bytes, each starting with the running byte count (BE) through its end. */
+    private fun withRunningCounts(data: ByteArray, mtu: Int): ByteArray {
+        val per = mtu - 2
+        val out = java.io.ByteArrayOutputStream()
+        var o = 0
+        while (o < data.size) {
+            val n = minOf(per, data.size - o)
+            val end = o + n
+            out.write(end shr 8); out.write(end and 0xFF)
+            out.write(data, o, n)
+            o = end
+        }
+        return out.toByteArray()
+    }
+
+    private fun decodeHardwareInfo(c: ByteArray) {
+        link.log("Hardware info (${c.size} bytes): ${c.joinToString("") { "%02X".format(it) }}")
+        if (c.size < 116) return
+        fun u16(off: Int): Int {
+            val le = le(c, off, 2).toInt()
+            val be = ((c[off].toInt() and 0xFF) shl 8) or (c[off + 1].toInt() and 0xFF)
+            return if (le in 64..1024) le else be
+        }
+        val s = ScreenInfo(width = u16(108), height = u16(110), previewWidth = u16(112), previewHeight = u16(114), chip = c[1].toInt() and 0xFF)
+        screenInfo = s
+        link.log("Screen ${s.width}x${s.height}, preview ${s.previewWidth}x${s.previewHeight}, chip type ${s.chip}")
+        link.emit(WatchEvent.Info("Screen", "${s.width} × ${s.height}"))
+    }
+
+    // ---------------- Decoders ----------------
+
+    private fun decode(cmd: Int, c: ByteArray) {
+        val readings = mutableListOf<Reading>()
+        when (cmd) {
+            CMD_HARDWARE_INFO or 0x8000 -> decodeHardwareInfo(c)
+            CMD_MEASURE_INFO or 0x8000 -> decodeMeasureInfo(c)
+            CMD_HEART_RATE_RECORD or 0x8000 -> forBlocks(c, 76) { o ->
+                val t0 = le(c, o, 4)
+                val step = le(c, o + 8, 2) * 60L
+                for (i in 0 until 60) {
+                    val v = c[o + 16 + i].toInt() and 0xFF
+                    if (v != 0 && v != 0xFF) readings += reading("hr", ReadingType.HEART_RATE, t0 + i * step, v.toDouble())
+                }
+            }
+            CMD_STEPS_RECORD or 0x8000 -> {
+                // Each sample is the running step total since local midnight; turn it into per-interval counts.
+                val samples = mutableListOf<Pair<Long, Long>>()
+                var interval = 600L
+                forBlocks(c, 256) { o ->
+                    val t0 = le(c, o, 4)
+                    val step = le(c, o + 8, 2) * 60L
+                    if (step > 0) interval = step
+                    val count = le(c, o + 10, 2).toInt()
+                    if (le(c, o + 12, 2) != 0xFFFFL) {
+                        for (i in 0 until minOf(count, 60)) {
+                            val v = le(c, o + 16 + i * 4, 4)
+                            if (v <= 200_000) samples += (t0 + i * step) to v
+                        }
+                    }
+                }
+                samples.sortBy { it.first }
+                val zone = ZoneId.systemDefault()
+                // A sample stamped t covers the interval ending at t; the one stamped 00:00 still holds the
+                // previous day's total (the counter resets in the 00:10 sample), so it belongs to the day of t - 1.
+                fun day(t: Long) = java.time.Instant.ofEpochSecond(t - 1).atZone(zone).toLocalDate()
+                var prevT = -1L
+                var prevV = 0L
+                for ((t, v) in samples) {
+                    val sameDay = prevT >= 0 && day(t) == day(prevT)
+                    val delta = when {
+                        sameDay && v >= prevV -> v - prevV
+                        // First sample of a day counts from midnight, but only if it is near midnight.
+                        t - day(t).atStartOfDay(zone).toEpochSecond() <= interval * 2 -> v
+                        else -> -1L
+                    }
+                    if (delta > 0) readings += reading("sp", ReadingType.STEPS, t - interval, delta.toDouble(), end = t)
+                    prevT = t
+                    prevV = v
+                }
+            }
+            CMD_SPO2_RECORD or 0x8000 -> forBlocks(c, 136) { o ->
+                val t0 = le(c, o, 4)
+                val step = le(c, o + 8, 2) * 60L
+                val count = le(c, o + 10, 2).toInt()
+                for (i in 0 until minOf(count, 60)) {
+                    val v = c[o + 16 + i * 2].toInt() and 0xFF
+                    if (v in 70..100) readings += reading("o2", ReadingType.SPO2, t0 + i * step, v.toDouble())
+                }
+            }
+            CMD_BLOOD_PRESSURE_RECORD or 0x8000 -> forBlocks(c, 136) { o ->
+                val t0 = le(c, o, 4)
+                val step = le(c, o + 8, 2) * 60L
+                val count = le(c, o + 10, 2).toInt()
+                for (i in 0 until minOf(count, 60)) {
+                    val sys = c[o + 16 + i * 2].toInt() and 0xFF
+                    val dia = c[o + 17 + i * 2].toInt() and 0xFF
+                    if (sys in 60..250 && dia in 30..180) {
+                        readings += reading("bp", ReadingType.BLOOD_PRESSURE, t0 + i * step, sys.toDouble(), value2 = dia.toDouble())
+                    }
+                }
+            }
+            CMD_SLEEP_RECORD or 0x8000 -> readings += decodeSleep(c)
+            // Same layout as one history record (OnWear: parseCurSleepRecord); its version byte says 224 or 824.
+            CMD_CUR_SLEEP_RECORD or 0x8000 -> if (c.size >= 24) readings += decodeSleep(c)
+            else -> link.log("Reply %04X: %d bytes (not decoded)".format(cmd, c.size))
+        }
+        if (readings.isNotEmpty()) {
+            link.log("Reply %04X: %d readings".format(cmd, readings.size))
+            link.emit(WatchEvent.Readings(readings))
+        }
+    }
+
+    /**
+     * Sleep records (reply 8113), as OnWear's BigDataParseManage.parseSleepRecords reads them. Each record is
+     * 224 bytes (layout version 0) or 824 bytes (version 1), numbers little-endian:
+     *   [0:4] record time  [4] layout version  [5] 1 = has a nap  [6] index of the segment where the nap starts
+     *   [8:12] sleep start  [12:16] sleep end  [16:18] deep min  [18:20] light min  [20:22] REM min
+     *   [22] resting heart rate  [23] segment count  [24 + 4i] segment: stage, 0, minutes (2 bytes)
+     * Segments run back to back from the start. Stage: 0 awake, 1 light, 2 deep, 3 REM, others skipped
+     * (OnWear's HealthDataWriter maps the same values to Health Connect's awake / light / deep).
+     * In a record with a nap, the segments after the nap index belong to the nap.
+     */
+    private fun decodeSleep(c: ByteArray): List<Reading> {
+        val out = mutableListOf<Reading>()
+        val full = if (c.size >= 5 && c[4].toInt() == 0) 224 else 824
+        // A single (current) record can come shorter than the history size: read what is there.
+        val size = if (c.size in 24 until full) c.size else full
+        forBlocks(c, size) { o ->
+            val start = le(c, o + 8, 4)
+            val end = le(c, o + 12, 4)
+            if (start == 0L || end <= start || end - start > 20 * 3600) return@forBlocks
+            val hasNap = c[o + 5].toInt() == 1
+            val napAt = c[o + 6].toInt() and 0xFF
+            val deep = le(c, o + 16, 2)
+            val light = le(c, o + 18, 2)
+            val rem = le(c, o + 20, 2)
+            val rhr = c[o + 22].toInt() and 0xFF
+            val count = c[o + 23].toInt() and 0xFF
+
+            val night = mutableListOf<SleepSegment>()
+            val nap = mutableListOf<SleepSegment>()
+            val raw = StringBuilder()
+            var t = start
+            for (i in 0 until count) {
+                val d = o + 24 + 4 * i
+                if (d + 4 > o + size) break
+                val stage = c[d].toInt() and 0xFF
+                val minutes = le(c, d + 2, 2)
+                raw.append("$stage:$minutes ")
+                val segEnd = t + minutes * 60
+                if (minutes > 0) {
+                    val inNap = hasNap && (napAt == 0 || i > napAt)
+                    when {
+                        inNap -> nap += SleepSegment(t * 1000, segEnd * 1000, if (stage == 0) SleepStage.AWAKE else SleepStage.NAP)
+                        hasNap && i == napAt && stage == 0 -> Unit // the gap between the night and the nap
+                        else -> stageOf(stage)?.let { night += SleepSegment(t * 1000, minOf(segEnd, end) * 1000, it) }
+                    }
+                }
+                t = segEnd
+            }
+            val nightMin = night.filter { it.stage != SleepStage.AWAKE }.groupBy { it.stage }.mapValues { (_, s) -> s.sumOf { it.minutes } }
+            link.log(
+                "Sleep ${fmt(start)}–${fmt(end)}: watch says deep $deep, light $light, REM $rem min, resting HR $rhr; " +
+                    "segments give deep ${nightMin[SleepStage.DEEP] ?: 0}, light ${nightMin[SleepStage.LIGHT] ?: 0}, REM ${nightMin[SleepStage.REM] ?: 0}" +
+                    (if (hasNap) ", nap from segment $napAt" else "") + "  [$raw]",
+            )
+
+            if (night.isNotEmpty() || deep + light + rem > 0) {
+                val asleepMin = night.filter { it.stage != SleepStage.AWAKE }.sumOf { it.minutes }.takeIf { it > 0 } ?: (deep + light + rem)
+                val nightEnd = night.lastOrNull()?.end ?: (end * 1000)
+                out += Reading(
+                    id = "sl-$start", type = ReadingType.SLEEP, time = start * 1000, endTime = nightEnd,
+                    value = asleepMin / 60.0, segments = night,
+                )
+                if (rhr in 30..150) {
+                    out += Reading(id = "rhr-${dayOf(nightEnd / 1000)}", type = ReadingType.RESTING_HEART_RATE, time = nightEnd, value = rhr.toDouble())
+                }
+            }
+            if (nap.any { it.stage == SleepStage.NAP }) {
+                out += Reading(
+                    id = "nap-${nap.first().start / 1000}", type = ReadingType.SLEEP, time = nap.first().start, endTime = nap.last().end,
+                    value = nap.filter { it.stage == SleepStage.NAP }.sumOf { it.minutes } / 60.0, value2 = 1.0, segments = nap,
+                )
+            }
+        }
+        return out
+    }
+
+    private fun stageOf(v: Int): SleepStage? = when (v) {
+        0 -> SleepStage.AWAKE
+        1 -> SleepStage.LIGHT
+        2 -> SleepStage.DEEP
+        3 -> SleepStage.REM
+        else -> null
+    }
+
+    private fun fmt(epochSec: Long): String =
+        java.time.Instant.ofEpochSecond(epochSec).atZone(ZoneId.systemDefault()).toLocalDateTime().toString().replace('T', ' ')
+
+    private fun dayOf(epochSec: Long): String = java.time.Instant.ofEpochSecond(epochSec).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+
+    private fun decodeMeasureInfo(c: ByteArray) {
+        // This firmware (4150) sends a 400-byte layout: time [0:4], steps [4:8], kcal [8:12], metres [12:16],
+        // then today's 10-minute measurement arrays. Only the clearly identified totals are used; the latest
+        // heart rate / SpO2 / blood pressure come from the history records instead.
+        if (c.size < 16) return
+        val s = TodaySummary(
+            steps = le(c, 4, 4).toInt(),
+            calories = le(c, 8, 4).toInt(),
+            distanceM = le(c, 12, 4).toInt(),
+            heartRate = null,
+            maxHeartRate = null,
+            minHeartRate = null,
+            spo2 = null,
+            systolic = null,
+            diastolic = null,
+            battery = null,
+        )
+        link.log("Today: ${s.steps} steps, ${s.calories} kcal, ${s.distanceM} m")
+        link.emit(WatchEvent.Summary(s))
+
+        // Keep today's totals as day-long readings so they reach Health Connect (updated in place each sync).
+        val dayStart = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toEpochSecond()
+        val now = System.currentTimeMillis() / 1000
+        val day = LocalDate.now().toString()
+        val list = mutableListOf<Reading>()
+        if (s.calories > 0) list += Reading(id = "kc-$day", type = ReadingType.CALORIES, time = dayStart * 1000, endTime = now * 1000, value = s.calories.toDouble())
+        if (s.distanceM > 0) list += Reading(id = "di-$day", type = ReadingType.DISTANCE, time = dayStart * 1000, endTime = now * 1000, value = s.distanceM.toDouble())
+        if (list.isNotEmpty()) link.emit(WatchEvent.Readings(list))
+    }
+
+    private inline fun forBlocks(c: ByteArray, size: Int, body: (offset: Int) -> Unit) {
+        var o = 0
+        while (o + size <= c.size) {
+            body(o)
+            o += size
+        }
+    }
+
+    private fun reading(prefix: String, type: ReadingType, epochSec: Long, value: Double, value2: Double? = null, end: Long? = null) =
+        Reading(id = "$prefix-$epochSec", type = type, time = epochSec * 1000, value = value, value2 = value2, endTime = end?.times(1000))
+
+    /** Little-endian unsigned number of [len] bytes at [off]. */
+    private fun le(c: ByteArray, off: Int, len: Int): Long {
+        var v = 0L
+        for (i in 0 until len) v = v or ((c[off + i].toLong() and 0xFF) shl (8 * i))
+        return v
+    }
+
+    companion object {
+        private const val SYNC_INTERVAL_MS = 5 * 60_000L
+
+        private fun u(short: String): UUID = UUID.fromString("c2e6$short-e966-1000-8000-bef9c223df6a")
+        val SERVICE: UUID = u("ffb0")
+        val BIG_WRITE: UUID = u("ffb1")
+        val BIG_NOTIFY: UUID = u("ffb2")
+        val AT_WRITE: UUID = u("ffb3")
+        val AT_NOTIFY: UUID = u("ffb4")
+        val STREAM_NOTIFY: UUID = u("ffb6")
+
+        const val CMD_HARDWARE_INFO = 0x0101
+        const val CMD_MEASURE_INFO = 0x0102
+        const val CMD_DIAL_BLOCK = 0x03F3
+        const val CMD_DIAL_BLOCK_PLAIN = 0x03F0
+        private const val DIAL_BLOCK = 2048
+        const val CMD_DAYS_REPORT = 0x0110
+        const val CMD_SLEEP_RECORD = 0x0113
+        const val CMD_CUR_SLEEP_RECORD = 0x0117
+        const val CMD_HEART_RATE_RECORD = 0x0180
+        const val CMD_STEPS_RECORD = 0x0181
+        const val CMD_SPO2_RECORD = 0x0182
+        const val CMD_BLOOD_PRESSURE_RECORD = 0x0183
+
+        /** 20-byte big-data header announcing [length] payload bytes, with 8 command-specific bytes at [10..18]. */
+        fun frameHeader(cmd: Int, length: Int, param: ByteArray): ByteArray {
+            val f = ByteArray(20)
+            f[0] = 0xFF.toByte(); f[1] = 0xFF.toByte(); f[2] = 0x42; f[3] = 0x47; f[4] = 0x01; f[5] = 0x00
+            f[6] = (cmd shr 8).toByte(); f[7] = cmd.toByte()
+            f[8] = (length shr 8).toByte(); f[9] = length.toByte()
+            param.copyInto(f, 10, 0, minOf(8, param.size))
+            val sum = f.sumOf { it.toInt() and 0xFF }
+            f[18] = ((sum shr 8).inv()).toByte()
+            f[19] = (sum.inv()).toByte()
+            return f
+        }
+
+        fun buildRequest(cmd: Int, begin: Long?, end: Long?): ByteArray {
+            val f = ByteArray(20)
+            f[0] = 0xFF.toByte(); f[1] = 0xFF.toByte(); f[2] = 0x42; f[3] = 0x47; f[4] = 0x01; f[5] = 0x00
+            f[6] = (cmd shr 8).toByte(); f[7] = cmd.toByte()
+            if (begin != null && end != null) {
+                for (i in 0 until 4) {
+                    f[10 + i] = (begin shr (24 - 8 * i)).toByte()
+                    f[14 + i] = (end shr (24 - 8 * i)).toByte()
+                }
+            }
+            val sum = f.sumOf { it.toInt() and 0xFF }
+            f[18] = ((sum shr 8).inv()).toByte()
+            f[19] = (sum.inv()).toByte()
+            return f
+        }
+
+        fun matches(characteristics: List<GattCharInfo>) = characteristics.any { it.serviceUuid == SERVICE }
+    }
+}
