@@ -158,6 +158,8 @@ class FissionProtocol(
         // Workouts: the last 30 days (a workout is only a few hundred bytes), plus the day totals as a cross-check.
         enqueue(BigRequest(CMD_EXERCISE_REPORT, LocalDate.now().minusDays(30).atStartOfDay(ZoneId.systemDefault()).toEpochSecond(), now))
         enqueue(BigRequest(CMD_DAYS_REPORT, from, now))
+        // Spot measurements taken by hand on the watch (heart rate and SpO2), kept for 60 days on the watch.
+        enqueue(BigRequest(CMD_HAND_MEASURE, LocalDate.now().minusDays(60).atStartOfDay(ZoneId.systemDefault()).toEpochSecond(), now))
         // Sleep: always the last week, so each night's record (which the watch can still revise in the morning) is refreshed.
         val sleepFrom = LocalDate.now().minusDays(7).atStartOfDay(ZoneId.systemDefault()).toEpochSecond() - 12 * 3600
         enqueue(BigRequest(CMD_SLEEP_RECORD, sleepFrom, now))
@@ -182,6 +184,21 @@ class FissionProtocol(
         PROBE_PLAIN.forEach { enqueue(BigRequest(it, null, null)) }
     }
 
+    /** Research only: one read-only big-data request by command id, with or without the last [days] days as range. */
+    override fun probeBig(cmd: Int, days: Int?) {
+        if (!connected || !bound || upload != null || dfuFile != null) {
+            link.log("Probe: not connected or busy")
+            return
+        }
+        val now = System.currentTimeMillis() / 1000
+        val from = days?.let { LocalDate.now().minusDays(it.toLong()).atStartOfDay(ZoneId.systemDefault()).toEpochSecond() }
+        rawDump += cmd or 0x8000
+        enqueue(BigRequest(cmd, from, from?.let { now }))
+    }
+
+    /** Replies whose raw bytes are logged even when a decoder handles them (set by [probeBig]). */
+    private val rawDump = mutableSetOf<Int>()
+
     private fun hexPreview(c: ByteArray, max: Int = 512): String {
         val n = minOf(c.size, max)
         val s = (0 until n).joinToString("") { "%02X".format(c[it]) }
@@ -197,6 +214,35 @@ class FissionProtocol(
         link.send(AT_WRITE, (command + "\u0000").toByteArray(Charsets.US_ASCII))
     }
 
+    override val supportsWorkoutControl get() = true
+
+    private var pendingControl = false
+
+    /**
+     * AT+ESS:<sport>,<state>,0 (OnWear's controlGpsStatus). State values were found on the live watch:
+     * 1 start, 2 pause, 3 resume, 0 stop; 4 is rejected with "ERR:INVAL PARA". The watch echoes
+     * "ESS:<sport>,<state>,0,<n>" and AT+GES? then reports 1 (running) / 2 (paused) / 0 (idle).
+     */
+    override fun controlSport(sport: Int, state: Int) {
+        if (!connected || !bound) { link.emit(WatchEvent.Notice("Watch not connected")); return }
+        pendingControl = true
+        handler.postDelayed({ pendingControl = false }, 3_000)
+        at("AT+ESS:$sport,$state,0")
+        handler.postDelayed({ at("AT+GES?") }, 1_500)
+    }
+
+    override fun querySportState() {
+        if (connected && bound) at("AT+GES?")
+    }
+
+    /** Standard Immediate Alert (0x2A06): level 1 for a few seconds, then back to 0. */
+    override fun findWatch() {
+        if (!connected) return
+        val alert = java.util.UUID.fromString("00002a06-0000-1000-8000-00805f9b34fb")
+        link.send(alert, byteArrayOf(1))
+        handler.postDelayed({ link.send(alert, byteArrayOf(0)) }, 4_000)
+    }
+
     private fun onAtReply(text: String) {
         val body = text.trimEnd('\u0000').trim()
         if (!body.startsWith("AT+")) return
@@ -210,6 +256,16 @@ class FissionProtocol(
             "SUM" -> if (dfuFile != null) onDfuReady(value) else onUploadReady(value)
             // File-transfer state: "25,1" = ready for face data, "25,0" = left that mode.
             // "23,<percent>" = transfer progress (logged every 25 %), anything else is logged as it is.
+            // Workout state. Measured on this watch: GES = 0 idle, 1 running, 2 paused. The watch confirms every
+            // change with "ESS:<sport>,<state>[,0][,n]" (also when the user changes it on the watch itself).
+            "GES" -> value.trim().toIntOrNull()?.let { link.emit(WatchEvent.SportState(it)) }
+            "ESS" -> value.split(',').mapNotNull { it.trim().toIntOrNull() }.let { p ->
+                if (p.size >= 2) link.emit(WatchEvent.SportState(p[1], p[0]))
+            }
+            "ERR" -> {
+                link.log("Watch refused a command: $value")
+                if (pendingControl) { pendingControl = false; link.emit(WatchEvent.Notice("The watch refused that command ($value)")) }
+            }
             "FSS" -> when {
                 value.startsWith("25,") -> onTransferMode(value.endsWith(",1"))
                 value.startsWith("23,") -> value.substringAfter(",").toIntOrNull()?.let { pc ->
@@ -550,6 +606,7 @@ class FissionProtocol(
 
     private fun decode(cmd: Int, c: ByteArray) {
         val readings = mutableListOf<Reading>()
+        if (rawDump.remove(cmd)) link.log("Raw %04X: %d bytes %s".format(cmd, c.size, hexPreview(c)))
         when (cmd) {
             CMD_HARDWARE_INFO or 0x8000 -> decodeHardwareInfo(c)
             CMD_MEASURE_INFO or 0x8000 -> decodeMeasureInfo(c)
@@ -616,6 +673,20 @@ class FissionProtocol(
                     if (sys in 60..250 && dia in 30..180) {
                         readings += reading("bp", ReadingType.BLOOD_PRESSURE, t0 + i * step, sys.toDouble(), value2 = dia.toDouble())
                     }
+                }
+            }
+            // Hand measurements 0x0118, 8 bytes each: [0:4] time (LE), [4] heart rate, [5] SpO2, the rest 0.
+            // A measurement of one kind has the other byte 0. Seen in the 18 Dec dump: 38 records over 13 days,
+            // SpO2 96..99 and HR 66..107; the ones that coincide with history samples agree with them
+            // (e.g. 16 Dec 17:59 SpO2 99, 11 Dec 00:31 SpO2 96 vs 97). Most are NOT in the 0x0180/0x0182 history,
+            // so they are new data. Same ids as the history records, so overlaps merge.
+            CMD_HAND_MEASURE or 0x8000 -> forBlocks(c, 8) { o ->
+                val t = le(c, o, 4)
+                val hr = c[o + 4].toInt() and 0xFF
+                val o2 = c[o + 5].toInt() and 0xFF
+                if (t > MIN_EPOCH) {
+                    if (hr in 30..230) readings += reading("hr", ReadingType.HEART_RATE, t, hr.toDouble())
+                    if (o2 in 70..100) readings += reading("o2", ReadingType.SPO2, t, o2.toDouble())
                 }
             }
             // Exercise report, 256 bytes per workout (OnWear parseExerciseReport). Little-endian:
@@ -825,6 +896,7 @@ class FissionProtocol(
         private const val DIAL_BLOCK = 2048
         const val CMD_DAYS_REPORT = 0x0110
         const val CMD_EXERCISE_REPORT = 0x0115
+        const val CMD_HAND_MEASURE = 0x0118
         private const val MIN_EPOCH = 1_500_000_000L
         const val CMD_SLEEP_RECORD = 0x0113
         const val CMD_CUR_SLEEP_RECORD = 0x0117
@@ -834,10 +906,11 @@ class FissionProtocol(
         const val CMD_BLOOD_PRESSURE_RECORD = 0x0183
 
         // Probe targets (names from OnWear's BigDataCmdID). All are "get" commands.
-        /** Need a time range: stress 0187, air pressure 0188, blood components 0189, blood glucose 018A, hours report 0111, days report 0110, exercise list 0114. */
-        private val PROBE_RANGED = intArrayOf(0x0110, 0x0114, 0x0115)
-        /** Settings and info: system function switch 0252 (which features the firmware has), HR check 0207, HR warn 020B, HRlev algo 0204, sport list 0104, sleep report 0112. */
+        /** Need a time range: hand measurement variant 0119 (answered "no data" on this watch). */
+        private val PROBE_RANGED = intArrayOf(0x0119)
+        /** Settings and info: HR check 0207, HR warn 020B, HRlev algo 0204. */
         private val PROBE_PLAIN = intArrayOf(0x0207, 0x020B, 0x0204)
+        // (0x0118 hand measurements are no longer probed: they are decoded in requestSync.)
 
         /** 20-byte big-data header announcing [length] payload bytes, with 8 command-specific bytes at [10..18]. */
         fun frameHeader(cmd: Int, length: Int, param: ByteArray): ByteArray {

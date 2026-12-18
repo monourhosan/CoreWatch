@@ -13,6 +13,11 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("auto_sync", true)
         set(value) = prefs.edit().putBoolean("auto_sync", value).apply()
 
+    /** Sport code last started from the app (default 11, outdoor walking). */
+    var lastSport: Int
+        get() = prefs.getInt("last_sport", 11)
+        set(value) = prefs.edit().putInt("last_sport", value).apply()
+
     var lastSync: Long
         get() = prefs.getLong("last_sync", 0L)
         set(value) = prefs.edit().putLong("last_sync", value).apply()

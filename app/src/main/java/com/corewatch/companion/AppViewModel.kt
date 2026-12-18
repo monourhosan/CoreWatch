@@ -69,6 +69,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val battery = MutableStateFlow<Int?>(null)
     val liveHeartRate = MutableStateFlow<Int?>(null)
 
+    /** Workout state on the watch: 0 idle, 1 running, 2 paused; null until the watch has said. */
+    val sportState = MutableStateFlow<Int?>(null)
+    val activeSport = MutableStateFlow(prefs.lastSport)
+
+    fun startWorkout(sport: Int) { prefs.lastSport = sport; activeSport.value = sport; ble.protocol.controlSport(sport, 1) }
+    fun pauseWorkout() = ble.protocol.controlSport(activeSport.value, 2)
+    fun resumeWorkout() = ble.protocol.controlSport(activeSport.value, 3)
+    fun stopWorkout() = ble.protocol.controlSport(activeSport.value, 0)
+    fun refreshWorkoutState() = ble.protocol.querySportState()
+    fun findWatch() = ble.protocol.findWatch()
+
     private val _health = MutableStateFlow(HealthState(lastSync = prefs.lastSync, autoSync = prefs.autoSync))
     val healthState: StateFlow<HealthState> = _health.asStateFlow()
 
@@ -95,6 +106,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                     is WatchEvent.Battery -> battery.value = e.percent
+                    is WatchEvent.SportState -> {
+                        sportState.value = e.state
+                        e.sport?.let { if (e.state != 0) activeSport.value = it }
+                    }
+                    is WatchEvent.Notice -> _messages.tryEmit(e.text)
                     is WatchEvent.Readings -> {
                         repo.addAll(e.readings)
                         scheduleAutoSync()

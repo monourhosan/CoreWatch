@@ -45,6 +45,20 @@ interface WatchProtocol {
     /** Research only: asks the watch for record types the app does not decode yet and logs the raw replies. Read-only. */
     fun probe() {}
 
+    /** Research only: one read-only big-data request by command id ([days] = time range, null = none). */
+    fun probeBig(cmd: Int, days: Int?) {}
+
+    /** Starts (1), pauses (2), resumes (3) or stops (0) a workout of [sport] on the watch. The watch answers with its new state. */
+    fun controlSport(sport: Int, state: Int) {}
+
+    /** Asks the watch which workout state it is in. */
+    fun querySportState() {}
+
+    /** Makes the watch vibrate / ring so it can be found. */
+    fun findWatch() {}
+
+    val supportsWorkoutControl: Boolean get() = false
+
     val supportsWatchFaceUpload: Boolean get() = false
 
     /** Screen details reported by the watch, once known. */

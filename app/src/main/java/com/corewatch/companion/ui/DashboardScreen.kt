@@ -66,6 +66,8 @@ fun DashboardScreen(
     val readings by vm.repo.readings.collectAsStateWithLifecycle()
     val health by vm.healthState.collectAsStateWithLifecycle()
     val summary by vm.todaySummary.collectAsStateWithLifecycle()
+    val sportState by vm.sportState.collectAsStateWithLifecycle()
+    val sport by vm.activeSport.collectAsStateWithLifecycle()
 
     val todayStart = vm.todayStart()
     val today = readings.filter { it.time >= todayStart }
@@ -134,6 +136,18 @@ fun DashboardScreen(
             restingHr = latest(ReadingType.RESTING_HEART_RATE),
         )
 
+        WatchControlCard(
+            connected = state == ConnState.CONNECTED,
+            state = sportState,
+            sport = sport,
+            onPick = { vm.activeSport.value = it },
+            onStart = { vm.startWorkout(sport) },
+            onPause = vm::pauseWorkout,
+            onResume = vm::resumeWorkout,
+            onStop = vm::stopWorkout,
+            onRefresh = vm::refreshWorkoutState,
+            onFind = vm::findWatch,
+        )
         WorkoutsCard(readings.filter { it.type == ReadingType.EXERCISE })
 
         // ---- Metric tiles ----

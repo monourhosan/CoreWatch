@@ -42,6 +42,10 @@ these files; market faces come ready-made from its server. See Next steps.
 | Heart rate, SpO2, blood pressure, steps | ✅ Works and is verified. Step totals match the watch's own day totals. |
 | **Sleep with stages** (deep / light / REM / awake, minute by minute) | ✅ Verified 16 Dec: every night's segments add up exactly to the watch's own deep/light/REM totals. History (0x0113, last 7 days) plus last night (0x0117). Shown in the app's Sleep card (hypnogram, stage totals, earlier nights). |
 | Today's steps, kcal and distance | ✅ Works (command 0x0102) |
+| **Start / pause / resume / stop a workout from the app** (19 Dec) | ✅ Verified on the watch through the real UI: "Control watch" card on the Health tab, sport chips, Start, Pause/Resume, Stop. The card shows the watch's own state and re-reads it (`AT+GES?`) when the link comes up. See "Workout control and measuring" below. |
+| **Hand measurements from the watch** (0x0118, 19 Dec) | ✅ Decoded: the spot HR / SpO2 readings taken by hand on the watch (60 days kept). Most were not in the history records, so they are new data and now go to Health Connect with the rest. |
+| Find my watch | ✅ Verified: writes the standard Immediate Alert (0x2A06) level 1 for 4 s, then 0. The watch buzzed. |
+| Spot HR / SpO2 / BP measurement started from the phone | ❌ No such command exists in this firmware or in OnWear's SDK (see below). |
 | Write to Health Connect | ✅ Works: HR (one record per hour), BP, SpO2, steps, **sleep sessions with stages**, calories, distance, resting HR (new permission, the user must allow it). **Automatic:** 20 s after each batch from the watch, at app start, and every 15 min. Verified in Health Connect's own data screen. |
 | Shown in Google Health (com.fitbit.FitbitMobile) | Heart rate shows on its Heart page. Sleep page still said "No data" right after the first staged write; Google Health reads Health Connect on its own schedule. Check again later. |
 | **Face via Realtek DFU (UI_v2.1)** | 🟡 DFU verified on the watch 18 Dec: the market face installs and shows. Our own built face is rejected at validate (`10 03 05`) because of the unknown 32-byte integrity field. |
@@ -180,6 +184,28 @@ Without the bind, big-data requests get no reply and the watch drops the link af
 
 **Never send** `AT+RST`, `AT+RES`, `AT+OFF` or BDC (unbind), or any other command whose effect is unknown.
 
+### Workout control and measuring (19 Dec, all verified on this watch)
+
+| Command | Meaning |
+|---|---|
+| `AT+ESS:<sport>,<state>,0` | Workout control (OnWear `controlGpsStatus`). State **1 start, 2 pause, 3 resume, 0 stop**. State 4 is rejected with `AT+ERR:INVAL PARA`. Sport 11 (outdoor walking) tested; the watch showed the workout screen. |
+| `AT+GES?` → `AT+GES:<n>` | Current workout state: 0 idle, 1 running, 2 paused. |
+| `AT+ESS:<sport>,<state>,0,<n>` (inbound) | The watch confirms each change, also when the user changes it on the watch. The 4th number (10, 12, 13 seen) is unexplained. A workout also ended on its own once (`ESS:11,0,12`) ~25 s after start. |
+| `AT+CHD:1` / `AT+CHD:0` | Accepted (echoed), but **no heart-rate notifications ever arrive**: the watch has no standard Heart Rate service (0x180D) at all. Live HR from the phone is therefore not available. Left unused. |
+| `AT+CFD:M,1` | `AT+ERR:INVAL PARA`. (`M,0` is echoed.) |
+| `AT+GRH?` | `AT+GRH:0`, no resting HR stored. |
+| GATT 0x2A06 write 01 / 00 | Immediate Alert: makes the watch buzz (find my watch). |
+
+Hand measurements, big-data **0x0118** (needs a time range; 0x0119 and a request without range reply "no data"): 8 bytes
+per record, `[0:4]` time (LE), `[4]` heart rate, `[5]` SpO2, rest 0. One kind per record, the other byte is 0.
+Debug aid: `--es big 0118 --ei days 60` requests any one big-data command and
+logs the raw reply as `Raw 8xxx` (read-only, `FissionProtocol.probeBig`).
+
+**Measuring from the app:** nothing in OnWear's SDK starts an on-demand HR, SpO2 or BP reading (the only "hand measure"
+call reads what was taken on the watch). The watch measures HR itself during a workout (average/max/min are in the
+0x0115 record) and on its own schedule. Not on this watch at all: stress, air pressure, blood glucose, body
+temperature, HRV, ECG.
+
 ### Big-data requests
 
 A 20-byte request:
@@ -259,7 +285,7 @@ bound) sends 13 read-only requests (`FissionProtocol.probe()`) and logs each rep
 So this watch has no stress, barometer or glucose records, and the SDK has no body temperature, HRV or ECG record at
 all. Done since: exercise sessions and the daily report. Still open: per-workout detail (0184 exercise detail, GPS 02xx,
 the speed floats in 0115), and reading and tuning the HR interval and alert settings (0204, 0207, 020B, set commands unverified).
-The probe now covers only 0110, 0114, 0115, 0207, 020B and 0204; the other commands in the table above were checked once and are gone from it.
+The probe now covers only 0119, 0207, 020B and 0204; the other commands in the table above were checked once and are gone from it. 0118 is now decoded in the normal sync.
 
 ### Face upload: how OnWear chooses the format
 

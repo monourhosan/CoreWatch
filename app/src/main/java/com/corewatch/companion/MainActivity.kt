@@ -102,6 +102,10 @@ class MainActivity : ComponentActivity() {
                 override fun onReceive(c: android.content.Context, i: Intent) {
                     if (i.getBooleanExtra("health_sync", false)) { vm.syncHealth(); return }
                     if (i.getBooleanExtra("probe", false)) { vm.ble.protocol.probe(); return }
+                    // adb ... --es big 0118 [--ei days 30]: one read-only big-data request, reply in the log.
+                    i.getStringExtra("big")?.toIntOrNull(16)?.let {
+                        vm.ble.protocol.probeBig(it, if (i.hasExtra("days")) i.getIntExtra("days", 7) else null); return
+                    }
                     if (i.getBooleanExtra("face_upload", false)) { vm.sendFaceToWatch(); return }
                     if (i.getBooleanExtra("export_designs", false)) {
                         // Renders the 10 Studio designs at 240x280 (x3) into files/designs/ for adb pull.

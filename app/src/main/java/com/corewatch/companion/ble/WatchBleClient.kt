@@ -59,6 +59,10 @@ sealed interface WatchEvent {
     data class Summary(val summary: TodaySummary) : WatchEvent
     /** Watch-face upload progress: [percent] 0..100, or [error] when it failed. */
     data class FaceUpload(val percent: Int, val done: Boolean = false, val error: String? = null) : WatchEvent
+    /** Workout state on the watch: 0 idle, 1 running, 2 paused. [sport] is the sport code when the watch said it. */
+    data class SportState(val state: Int, val sport: Int? = null) : WatchEvent
+    /** A short message for the user (for example a command the watch refused). */
+    data class Notice(val text: String) : WatchEvent
 }
 
 /**
@@ -310,6 +314,7 @@ class WatchBleClient(private val context: Context, val protocol: WatchProtocol) 
     private fun handleValue(uuid: UUID, bytes: ByteArray, notification: Boolean) {
         when (uuid) {
             GattUuids.HEART_RATE_MEASUREMENT -> parseHeartRate(bytes)?.let { bpm ->
+                log("♥ live heart rate $bpm bpm")
                 if (bpm > 0) _events.tryEmit(WatchEvent.HeartRate(bpm))
             }
             GattUuids.BATTERY_LEVEL -> if (protocol is StandardGattProtocol) bytes.firstOrNull()?.let {
