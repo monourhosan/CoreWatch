@@ -8,12 +8,12 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Watch
@@ -93,7 +93,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // The app always uses a white/light theme, so the system bars need dark icons regardless of the
+        // phone's own light/dark setting (the default here would follow the phone, not this app's theme).
+        val transparent = android.graphics.Color.TRANSPARENT
+        enableEdgeToEdge(statusBarStyle = SystemBarStyle.light(transparent, transparent), navigationBarStyle = SystemBarStyle.light(transparent, transparent))
 
         // Debug builds only: lets a developer send raw bytes from a PC with
         // adb shell am broadcast -a com.corewatch.DEBUG_WRITE --es char <uuid> (--es text <ascii> | --es hex <hex>)
@@ -122,6 +125,16 @@ class MainActivity : ComponentActivity() {
                     }
                     if (i.getBooleanExtra("face_build", false)) { vm.sendFaceToWatch(dryRun = true); return }
                     i.getStringExtra("face_file")?.let { vm.sendFaceFileToWatch(it); return }
+                    // Research only: flips one byte of a stored market face and tries to install the result,
+                    // to find out which byte ranges the watch's integrity check actually covers.
+                    // adb ... --es face_mutate "<market face name>" --ei offset <n> [--ei xor 1]
+                    i.getStringExtra("face_mutate")?.let { name ->
+                        vm.mutateAndSendMarketFace(name, i.getIntExtra("offset", -1), i.getIntExtra("xor", 0x01))
+                        return
+                    }
+                    // Research only: adb ... --es face_recolor "<market face name>". Makes a new, separate copy
+                    // with the background colour inverted and tries to install it; the original is untouched.
+                    i.getStringExtra("face_recolor")?.let { vm.recolorAndSendMarketFace(it); return }
                     val ch =runCatching { java.util.UUID.fromString(i.getStringExtra("char")) }.getOrNull() ?: return
                     if (i.getBooleanExtra("read", false)) { vm.ble.read(ch); return }
                     val bytes = i.getStringExtra("hex")?.hexToBytesOrNull()
@@ -156,8 +169,7 @@ class MainActivity : ComponentActivity() {
                         NavigationBar {
                             NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Filled.Favorite, null) }, label = { Text("Health") })
                             NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Filled.Palette, null) }, label = { Text("Watch face") })
-                            NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Filled.Edit, null) }, label = { Text("Studio") })
-                            NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Filled.Watch, null) }, label = { Text("Device") })
+                            NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Filled.Watch, null) }, label = { Text("Device") })
                         }
                     },
                 ) { padding ->
@@ -170,7 +182,6 @@ class MainActivity : ComponentActivity() {
                             onRequestHealthAccess = ::requestHealthAccess,
                         )
                         1 -> WatchFaceScreen(vm = vm, modifier = m)
-                        2 -> com.corewatch.companion.ui.StudioScreen(vm = vm, modifier = m)
                         else -> DeviceScreen(
                             vm = vm,
                             modifier = m,

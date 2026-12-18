@@ -16,7 +16,24 @@ new chat. Start a new chat with: *"Read README.md in D:\All App\watch and contin
 
 ---
 
-## Status (18 Dec 2026)
+## Status (19 Dec 2026)
+
+**App redesign (19 Dec):** the Studio tab is gone — this watch can never accept a custom or edited face
+(see the 19 Dec integrity-check findings below), so the only real "design" feature, installing the 18
+signed market faces, already lived in the **Watch face** tab and needed no duplicate page. The app now
+has 3 tabs: Health, Watch face, Device. The whole app switched from the old dark theme to a **white/light
+theme** (`ui/Theme.kt`, `res/values/themes.xml`, status/nav bar forced to dark icons in `MainActivity.onCreate`
+regardless of the phone's own dark-mode setting, since the app no longer follows it). Cards now **flash
+briefly when new data arrives** from the watch (`SectionCard`/`MetricTile`'s `flashKey` parameter, a short
+tint animation keyed off the value that just changed), the heart-rate number animates when it changes, and
+a small pulsing dot marks "connected"/"live" states — meant to make the app feel like it is receiving live
+data rather than showing a static snapshot. **Sleep is now the dashboard's hero section**, placed right
+under watch status: beyond the existing hypnogram and stage breakdown it now shows a locally-computed
+"sleep quality" estimate (clearly labelled as the app's own formula, not a watch metric — see
+`ui/SleepCard.kt`'s `qualityOf`), heart rate bucketed into 10-minute windows across the night (chart plus
+an expandable list of every bucket), and blood pressure readings taken during that sleep window. **Body
+temperature is explicitly shown as unavailable** — this watch has no temperature sensor, so the app says so
+rather than inventing a number.
 
 **Watch faces, the short version (18 Dec):** this watch (chip type 0 = Realtek Bee, IC type 9) ignores
 the classic Fission custom face that goes over `03F0`. That applies to ours, to OnWear's own build, and even to an
@@ -50,7 +67,8 @@ these files; market faces come ready-made from its server. See Next steps.
 | Shown in Google Health (com.fitbit.FitbitMobile) | Heart rate shows on its Heart page. Sleep page still said "No data" right after the first staged write; Google Health reads Health Connect on its own schedule. Check again later. |
 | **Face via Realtek DFU (UI_v2.1)** | 🟡 DFU verified on the watch 18 Dec: the market face installs and shows. Our own built face is rejected at validate (`10 03 05`) because of the unknown 32-byte integrity field. |
 | **Face actually shown on the watch (old 03F0 path)** | ❌ Never. Cause found 18 Dec: this firmware does not use 03F0 faces at all (a market face sent that way didn't show either). Every transfer completes (366 KB "Stacked Bold" on 16 Dec 19:45: 180/180 blocks, `FSS:23,100`), but the watch keeps its stock face, also after switching faces on the watch. Size is not the cause. The transfer steps match OnWear's code exactly (`startDial` type 1 → `AT+SUM:20`, 03F0, 2048-byte blocks, nothing after), so the watch must be rejecting the file contents. OnWear's own build `ref_1.bin` (233 KB, made by running OnWear's builder) dropped the link at block 50/114, twice. `AT+FSS:17,x` is music control, not a face result. |
-| **Studio tab** (18 Dec) | ✅ New 3rd tab (`ui/StudioScreen.kt`): live preview (tap/drag), 10 black-background designs in `face/PrebuiltFaces.kt` (5 clean, 5 busy, all with activity data), element editor, save/export PNG. **Design and export only: it has no "send to watch", because the watch rejects unsigned faces.** Verified on the phone. |
+| **Studio tab** | 🗑️ Removed 19 Dec: it only ever duplicated the Watch face tab's working "install a market face" picker, because a design made in the in-app editor can never be sent (the watch's integrity check covers virtually the whole file, confirmed 19 Dec, see below) and there is no way to add one outside the maker's own server. The builder code (`DialBuilder`, `UiDial`, `WatchFaceRenderer`, the face-editor state in `AppViewModel`) stays, reachable only through debug broadcasts, for research. |
+| **Colour/text edits to a real market face** (19 Dec) | ❌ Tried and rejected on the watch: `MarketFaces.recolorBackground` makes a new copy of a real face with its background colours inverted (not a stray byte — a real visible edit), sent by the same DFU path. Rejected the same way as a built-from-scratch face. Confirms the integrity check, not just the unknown DFU rejects custom files. |
 | Official signing (18 Dec) | 🔎 No public tool found (searched Realtek/OnWear/XINJI). Next: ask the maker. Draft message, spec and 10 mockup PNGs are in `design-submission/`. PNGs come from the debug broadcast `--ez export_designs true` (files in the app's external `designs/` folder). |
 | Watch-face editor (old Watch face tab) | 🗑️ Removed from the app 18 Dec (the watch refuses app-built faces). The builder code (`DialBuilder`, `UiDial`, `WatchFaceRenderer`, view-model face functions) stays for research, reachable only through the debug broadcasts. |
 | Ready-made app faces | 🗑️ Removed 18 Dec (both the old 12 and the 10 redesigned ones). An old one left in the saved editor state is replaced by a plain face on load. |
@@ -63,7 +81,7 @@ these files; market faces come ready-made from its server. See Next steps.
 
 | Tab | What it does |
 |---|---|
-| **Health** | Watch status and battery, live heart rate, tiles for steps, SpO2, blood pressure, sleep, calories and distance ("From the watch, x min ago"), and the Health Connect card: grant access, Sync now, and auto-sync. |
+| **Health** | Watch status and battery; **Sleep** (the hero section — quality estimate, hypnogram, stage totals, heart rate overnight bucketed every 10 min, blood pressure during sleep, honest "no temperature sensor" note, earlier nights); live heart rate; the workout control card (start/pause/resume/stop a sport, find my watch); workouts list; tiles for steps, SpO2, blood pressure, last sleep, calories and distance; and the Health Connect card: grant access, Sync now, and auto-sync. |
 | **Watch face** | Grid of the faces this watch accepts (market faces, with their own previews). Tap one → Install (about 15 s, the watch restarts into it) or Delete. **Import** adds face files; ⓘ explains how to get them from OnWear Pro. Shows install progress. |
 | **Device** | MAC address, connect, device info, Bluetooth services, a packet log, and a raw-bytes sender. |
 
@@ -138,8 +156,9 @@ connects: unlock the phone, open the app, then tap the watch.
 
 | File | Purpose |
 |---|---|
-| `MainActivity.kt` | Permissions, tabs, the debug broadcast receiver |
-| `AppViewModel.kt` | App state, watch events, Health Connect sync, the face editor, `sendFaceToWatch()`, upload progress, adopting the watch's screen size |
+| `MainActivity.kt` | Permissions, tabs (Health / Watch face / Device), forces light status/nav bar icons, the debug broadcast receiver |
+| `AppViewModel.kt` | App state, watch events, Health Connect sync, workout control, find-watch, the (UI-less, debug-only) face editor and `sendFaceToWatch()`, upload progress, adopting the watch's screen size |
+| `ui/Theme.kt` | The app's single light/white `MaterialTheme` colour scheme and accent colours. No dark theme — the app always looks the same regardless of the phone's setting. |
 | `ble/WatchBleClient.kt` | Scan, connect, MTU 247, GATT operation queue, notifications, log. `WatchEvent` (HeartRate, Battery, Readings, Info, Summary, FaceUpload) |
 | `ble/WatchProtocol.kt` | `WatchLink` and `WatchProtocol` interfaces, `ScreenInfo` |
 | `ble/FissionProtocol.kt` | **The watch protocol:** handshake and bind, sync queue, all decoders, hardware info, face upload |
@@ -153,8 +172,9 @@ connects: unlock the phone, open the app, then tap the watch.
 | `face/RtkDial.kt` | Realtek "album" face file plus QuickLZ block framing (other Fission watches, chip type 2) |
 | `data/*` | Readings store (`ReadingRepository`, merge by id), prefs (`AppPrefs`) |
 | `health/HealthConnectManager.kt` | Health Connect read/write. HR as one record per clock hour, sleep with stages, resting HR. `deleteOwnSteps` / `deleteOwnHeartRate` (one-time cleanups, flags in `AppPrefs`) |
-| `ui/SleepCard.kt` | Sleep card on the Health tab: hypnogram, stage totals, earlier nights (tap to view) |
-| `ui/*` | Compose screens |
+| `ui/SleepCard.kt` | **The dashboard's hero card**: hypnogram, stage totals, earlier nights (tap to view), app-computed sleep-quality estimate (`qualityOf`, clearly labelled as not a watch metric), heart rate bucketed into 10-minute windows across the night with an expandable per-bucket list, blood pressure readings during that sleep window, and an explicit "no temperature sensor" note |
+| `ui/WatchControlCard.kt` | Start/pause/resume/stop a workout, find my watch |
+| `ui/*` | Compose screens. `SectionCard`/`MetricTile` (in `DashboardScreen.kt`) take an optional `flashKey`: when it changes, the card briefly tints — the "live data just arrived" cue used across the dashboard. `PulsingDot` is the small always-pulsing "connected/live" indicator. |
 
 ---
 
@@ -200,6 +220,12 @@ Hand measurements, big-data **0x0118** (needs a time range; 0x0119 and a request
 per record, `[0:4]` time (LE), `[4]` heart rate, `[5]` SpO2, rest 0. One kind per record, the other byte is 0.
 Debug aid: `--es big 0118 --ei days 60` requests any one big-data command and
 logs the raw reply as `Raw 8xxx` (read-only, `FissionProtocol.probeBig`).
+
+**Exercise detail 0x0184 (decoded 19 Dec):** minute-by-minute heart rate during workouts.
+Blocks of 736 bytes (FF padded), up to 60 records of 12 bytes each; header `[0:4]` time of first sample, `[4:8]`
+workout start, `[8:10]` interval 60 s, `[10:12]` count, `[12:14]` record size. Record byte 6 is the heart rate (0 when the
+watch is off the wrist, for example in a workout that was left running).
+The other record fields (probably pace s/km at [0:4] and kcal/min at [4:6]) are unverified and unused. Synced with the normal sync.
 
 **Measuring from the app:** nothing in OnWear's SDK starts an on-demand HR, SpO2 or BP reading (the only "hand measure"
 call reads what was taken on the watch). The watch measures HR itself during a workout (average/max/min are in the
@@ -396,13 +422,26 @@ answers are notifications `[10][opcode][status 1=ok][data]`:
 
 ## Next steps
 
-1. **Find how the 32-byte integrity field at [884:916] is made.** Everything else about custom faces works.
-   Ideas, best first:
-   - Download 2-3 more market faces in OnWear (they land in `/sdcard/Android/data/com.linwear.top/files/Download/`)
-     and compare: same-size/same-layout faces with different fields narrow it down.
-   - Realtek's PC packing tool / Bee SDK docs (`prepend_header`, "MP Pack Tool") for this IC type (9).
-   - The watch firmware (if a firmware DFU file can be captured from OnWear) would show the check.
-   Already ruled out (scripts `tools/face/hash2.py`…`hash7.py <ota.bin>`): SHA-256/SHA3/BLAKE2s over any
+1. ~~Find how the 32-byte integrity field at [884:916] is made.~~ **Closed 19 Dec: this cannot be done offline.**
+   New test (`AppViewModel.mutateAndSendMarketFace`, debug broadcast `--es face_mutate "<name>" --ei offset <n> [--ei xor 1]`,
+   flips one byte of a real stored market face and tries to install the result — read-only to everything except the
+   one DFU attempt, the watch just refuses a bad image): a byte at offset 500 (MP-header padding, well before the
+   known field) **is accepted** (`10 03 01`, installed). Bytes at 1596 (inside the element table, nowhere near
+   [884:916] or any image), 2560 (the `UI_v2.1` block marker) and 244367 (the very last byte of the file) are **all
+   rejected** (`10 03 05`), each tested on an otherwise-untouched copy of a real market face. So the check covers at
+   least from somewhere before the element table to the end of the file — in effect the whole face, not just the
+   32-byte field. Combined with every hash/HMAC/AES guess already failing (next paragraph) and market faces coming
+   "ready-made from its server" with no public builder, this is almost certainly a real signature made with a private
+   key the maker's server holds, not a checksum we can reproduce. **There is no remaining lead to build a custom face
+   this watch will accept; don't spend more time on it.** What *is* possible, and done: Studio's "Put a face on the
+   watch" section installs the maker's own signed faces.
+   **Recolour test (19 Dec, `MarketFaces.recolorBackground`, debug broadcast `--es face_recolor "<name>"`):** makes a
+   *new, separate copy* of a real market face (the original is never opened for writing) with its background pixels
+   bitwise-inverted — a real, visible colour change, not a stray byte, and the file stays exactly the same size since
+   the background is stored raw. Tried on "Big Digits Grey": same result, `10 03 05`, rejected. So recolouring (and
+   by the same reasoning, changing any glyph's colour or any text/digit image) a real market face is blocked for the
+   same reason as above; it isn't specific to the earlier single-byte tests.
+   Already ruled out before this (scripts `tools/face/hash2.py`…`hash7.py <ota.bin>`): SHA-256/SHA3/BLAKE2s over any
    4-byte-aligned range from starts 0/512/520-528/…/2560 to every end, field raw/zero/FF/skipped, 32-bit word
    swaps, AES-encrypted stream, HMAC-SHA256 with the DFU key (and halves), ctrl-flag variants, FF/00 flash padding.
 2. Done 18 Dec: **"Faces for your watch" picker** at the top of the Watch face tab (`face/MarketFaces.kt`,

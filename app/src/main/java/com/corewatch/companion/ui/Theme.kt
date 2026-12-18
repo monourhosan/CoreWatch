@@ -1,29 +1,29 @@
 package com.corewatch.companion.ui
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val Teal = Color(0xFF00C2A8)
-val HeartRed = Color(0xFFFF5A6E)
-val StepGreen = Color(0xFF3DDC97)
-val OxygenBlue = Color(0xFF4FA8FF)
-val SleepPurple = Color(0xFF9D8CFF)
-val CalorieOrange = Color(0xFFFF9F43)
+val Teal = Color(0xFF00A98E)
+val HeartRed = Color(0xFFE2435A)
+val StepGreen = Color(0xFF2BB673)
+val OxygenBlue = Color(0xFF2A82E4)
+val SleepPurple = Color(0xFF7A66E0)
+val CalorieOrange = Color(0xFFF08A1E)
 
-private val scheme = darkColorScheme(
+private val scheme = lightColorScheme(
     primary = Teal,
-    onPrimary = Color(0xFF00201B),
-    secondary = Color(0xFF8FB8C9),
-    background = Color(0xFF101418),
-    surface = Color(0xFF101418),
-    surfaceVariant = Color(0xFF1C232A),
-    surfaceContainer = Color(0xFF181E24),
-    surfaceContainerHigh = Color(0xFF1E262E),
-    onSurface = Color(0xFFE3E8ED),
-    onSurfaceVariant = Color(0xFF9AA5B1),
-    outline = Color(0xFF3A4652),
+    onPrimary = Color.White,
+    secondary = Color(0xFF4A7A8C),
+    background = Color.White,
+    surface = Color.White,
+    surfaceVariant = Color(0xFFF1F3F5),
+    surfaceContainer = Color(0xFFF7F8FA),
+    surfaceContainerHigh = Color(0xFFF0F2F4),
+    onSurface = Color(0xFF14181C),
+    onSurfaceVariant = Color(0xFF5B6670),
+    outline = Color(0xFFD8DEE4),
 )
 
 @Composable

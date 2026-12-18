@@ -1,8 +1,18 @@
 package com.corewatch.companion.ui
 
 import android.text.format.DateUtils
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
@@ -33,6 +44,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -40,8 +54,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -86,7 +103,13 @@ fun DashboardScreen(
         SectionCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(name ?: "CORE C1", style = MaterialTheme.typography.titleMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(name ?: "CORE C1", style = MaterialTheme.typography.titleMedium)
+                        if (state == ConnState.CONNECTED) {
+                            Spacer(Modifier.width(6.dp))
+                            PulsingDot(Teal, size = 7.dp)
+                        }
+                    }
                     Text(
                         buildString {
                             append(state.label)
@@ -105,18 +128,29 @@ fun DashboardScreen(
             }
         }
 
+        // ---- Sleep: the centerpiece of the app ----
+        SleepCard(
+            allReadings = readings,
+            restingHr = latest(ReadingType.RESTING_HEART_RATE),
+        )
+
         // ---- Heart rate ----
         val hrToday = today.filter { it.type == ReadingType.HEART_RATE }
-        SectionCard {
+        SectionCard(flashKey = liveHr ?: latest(ReadingType.HEART_RATE)?.time) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Favorite, null, tint = HeartRed)
                 Spacer(Modifier.width(8.dp))
                 Text("Heart rate", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                if (liveHr != null && state == ConnState.CONNECTED) Text("LIVE", color = HeartRed, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                if (liveHr != null && state == ConnState.CONNECTED) {
+                    PulsingDot(HeartRed, size = 7.dp)
+                    Spacer(Modifier.width(4.dp))
+                    Text("LIVE", color = HeartRed, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
             }
             Row(verticalAlignment = Alignment.Bottom) {
                 val bpm = liveHr ?: latest(ReadingType.HEART_RATE)?.value?.toInt()
-                Text(bpm?.toString() ?: "--", fontSize = 48.sp, fontWeight = FontWeight.Bold)
+                val animated by animateIntAsState(bpm ?: 0, label = "bpm")
+                Text(bpm?.let { animated.toString() } ?: "--", fontSize = 48.sp, fontWeight = FontWeight.Bold)
                 Text(" bpm", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
                 Spacer(Modifier.weight(1f))
                 if (hrToday.isNotEmpty()) {
@@ -129,12 +163,6 @@ fun DashboardScreen(
             if (hrToday.size >= 2) LineChart(hrToday.map { it.time to it.value }, HeartRed, Modifier.fillMaxWidth().height(90.dp))
             else Text("Today's chart appears once a few readings arrive.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-
-        // ---- Sleep ----
-        SleepCard(
-            sessions = readings.filter { it.type == ReadingType.SLEEP },
-            restingHr = latest(ReadingType.RESTING_HEART_RATE),
-        )
 
         WatchControlCard(
             connected = state == ConnState.CONNECTED,
@@ -155,24 +183,24 @@ fun DashboardScreen(
         val sleep = readings.lastOrNull { it.type == ReadingType.SLEEP && !it.isNap }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val steps = summary?.steps ?: todaySum(ReadingType.STEPS)?.toInt()
-            MetricTile(Icons.Filled.DirectionsWalk, StepGreen, "Steps today", steps?.let { "%,d".format(it) }, Modifier.weight(1f))
+            MetricTile(Icons.Filled.DirectionsWalk, StepGreen, "Steps today", steps?.let { "%,d".format(it) }, Modifier.weight(1f), flashKey = steps)
             val spo2 = summary?.spo2 ?: latest(ReadingType.SPO2)?.value?.toInt()
-            MetricTile(Icons.Filled.WaterDrop, OxygenBlue, "Blood oxygen", spo2?.let { "$it%" }, Modifier.weight(1f))
+            MetricTile(Icons.Filled.WaterDrop, OxygenBlue, "Blood oxygen", spo2?.let { "$it%" }, Modifier.weight(1f), flashKey = spo2)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val bpText = summary?.systolic?.let { s -> "$s/${summary?.diastolic ?: "--"}" }
                 ?: bp?.let { "${it.value.toInt()}/${it.value2?.toInt() ?: "--"}" }
-            MetricTile(Icons.Filled.Bloodtype, HeartRed, "Blood pressure", bpText, Modifier.weight(1f))
+            MetricTile(Icons.Filled.Bloodtype, HeartRed, "Blood pressure", bpText, Modifier.weight(1f), flashKey = bpText)
             MetricTile(
                 Icons.Filled.Bedtime, SleepPurple, "Last sleep",
-                sleep?.let { "%.1f h".format(it.value) }, Modifier.weight(1f),
+                sleep?.let { "%.1f h".format(it.value) }, Modifier.weight(1f), flashKey = sleep?.id,
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val kcal = summary?.calories?.toDouble() ?: todaySum(ReadingType.CALORIES)
-            MetricTile(Icons.Filled.LocalFireDepartment, CalorieOrange, "Calories today", kcal?.let { "${it.toInt()} kcal" }, Modifier.weight(1f))
+            MetricTile(Icons.Filled.LocalFireDepartment, CalorieOrange, "Calories today", kcal?.let { "${it.toInt()} kcal" }, Modifier.weight(1f), flashKey = kcal)
             val meters = summary?.distanceM?.toDouble() ?: todaySum(ReadingType.DISTANCE)
-            MetricTile(Icons.Filled.Straighten, Teal, "Distance today", meters?.let { "%.2f km".format(it / 1000) }, Modifier.weight(1f))
+            MetricTile(Icons.Filled.Straighten, Teal, "Distance today", meters?.let { "%.2f km".format(it / 1000) }, Modifier.weight(1f), flashKey = meters)
         }
         summary?.let { s ->
             Text(
@@ -235,19 +263,55 @@ fun DashboardScreen(
     }
 }
 
+/**
+ * 0 normally, jumps to 1 and decays back to 0 whenever [key] changes (not on first composition) — the "a fresh
+ * reading just came in" pulse used across the dashboard to make new watch data feel live as it arrives.
+ */
+@Composable
+internal fun rememberFlashFraction(key: Any?): Float {
+    val flash = remember { Animatable(0f) }
+    var first by remember { mutableStateOf(true) }
+    var last by remember { mutableStateOf(key) }
+    androidx.compose.runtime.LaunchedEffect(key) {
+        if (first) {
+            first = false; last = key
+        } else if (key != last) {
+            last = key
+            flash.snapTo(1f)
+            flash.animateTo(0f, tween(900))
+        }
+    }
+    return flash.value
+}
+
+/** A small dot that pulses forever — "this is live/connected right now", not a one-off event. */
+@Composable
+fun PulsingDot(color: Color, modifier: Modifier = Modifier, size: Dp = 8.dp) {
+    val infinite = rememberInfiniteTransition(label = "pulse")
+    val scale by infinite.animateFloat(0.55f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulseScale")
+    val alpha by infinite.animateFloat(1f, 0.35f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulseAlpha")
+    Box(modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = alpha }.background(color, CircleShape))
+}
+
 @Composable
 fun SectionCard(
     container: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    /** When this changes, the card flashes briefly — a visual cue that new data just arrived from the watch. */
+    flashKey: Any? = null,
     content: @Composable () -> Unit,
 ) {
-    Card(colors = CardDefaults.cardColors(containerColor = container), modifier = Modifier.fillMaxWidth()) {
+    val f = rememberFlashFraction(flashKey)
+    val bg = if (f <= 0f) container else lerp(container, Teal.copy(alpha = 0.45f), f)
+    Card(colors = CardDefaults.cardColors(containerColor = bg), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
     }
 }
 
 @Composable
-private fun MetricTile(icon: ImageVector, tint: Color, label: String, value: String?, modifier: Modifier) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh), modifier = modifier) {
+private fun MetricTile(icon: ImageVector, tint: Color, label: String, value: String?, modifier: Modifier, flashKey: Any? = null) {
+    val f = rememberFlashFraction(flashKey)
+    val bg = if (f <= 0f) MaterialTheme.colorScheme.surfaceContainerHigh else lerp(MaterialTheme.colorScheme.surfaceContainerHigh, tint.copy(alpha = 0.35f), f)
+    Card(colors = CardDefaults.cardColors(containerColor = bg), modifier = modifier) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
             Text(value ?: "--", fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
@@ -257,7 +321,7 @@ private fun MetricTile(icon: ImageVector, tint: Color, label: String, value: Str
 }
 
 @Composable
-private fun LineChart(points: List<Pair<Long, Double>>, color: Color, modifier: Modifier) {
+internal fun LineChart(points: List<Pair<Long, Double>>, color: Color, modifier: Modifier) {
     Canvas(modifier) {
         val minT = points.first().first.toFloat()
         val maxT = points.last().first.toFloat().coerceAtLeast(minT + 1)

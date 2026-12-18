@@ -516,6 +516,52 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Research only: takes a stored market face, flips one byte at [offset] (XOR [xorByte]) and tries to
+     * install the result. Used to find which byte ranges the watch's integrity check at [884:916] covers:
+     * if the watch still validates the file (`10 03 01`), that range is not checked.
+     */
+    fun mutateAndSendMarketFace(name: String, offset: Int, xorByte: Int) {
+        if (faceUploadProgress.value != null || ble.state.value != ConnState.CONNECTED) {
+            _messages.tryEmit("Can't send now"); return
+        }
+        val face = com.corewatch.companion.face.MarketFaces(getApplication()).list().firstOrNull { it.name == name }
+            ?: run { _messages.tryEmit("No market face named \"$name\""); return }
+        val bytes = runCatching { face.file.readBytes() }.getOrElse { _messages.tryEmit("Couldn't read $name"); return }
+        if (offset !in bytes.indices) { _messages.tryEmit("Offset $offset out of range (0..${bytes.size - 1})"); return }
+        bytes[offset] = (bytes[offset].toInt() xor xorByte).toByte()
+        _messages.tryEmit("Sending $name with byte $offset flipped (xor 0x%02X)".format(xorByte))
+        faceUploadProgress.value = 0
+        runCatching { ble.protocol.uploadWatchFace(bytes) }.onFailure {
+            faceUploadProgress.value = null
+            _messages.tryEmit("Couldn't send the mutated face: ${it.message}")
+        }
+    }
+
+    /**
+     * Research only: makes a NEW copy of a stored market face with its background colour inverted (the original
+     * file is never touched or deleted) and tries to install that copy. Tests, with a real colour edit instead of
+     * an arbitrary byte, whether any pixel-level customisation of a real market face can pass the watch's check.
+     */
+    fun recolorAndSendMarketFace(name: String) {
+        if (faceUploadProgress.value != null || ble.state.value != ConnState.CONNECTED) {
+            _messages.tryEmit("Can't send now"); return
+        }
+        val face = com.corewatch.companion.face.MarketFaces(getApplication()).list().firstOrNull { it.name == name }
+            ?: run { _messages.tryEmit("No market face named \"$name\""); return }
+        val bytes = runCatching { face.file.readBytes() }.getOrElse { _messages.tryEmit("Couldn't read $name"); return }
+        val edited = runCatching { com.corewatch.companion.face.MarketFaces.recolorBackground(bytes) }
+            .getOrElse { _messages.tryEmit("Couldn't recolour $name: ${it.message}"); return }
+        val copyFile = java.io.File(face.file.parentFile, "${face.file.nameWithoutExtension} (recolour test).bin")
+        copyFile.writeBytes(edited)
+        _messages.tryEmit("Saved a recoloured copy (\"${copyFile.nameWithoutExtension}\"); sending it to the watch…")
+        faceUploadProgress.value = 0
+        runCatching { ble.protocol.uploadWatchFace(edited) }.onFailure {
+            faceUploadProgress.value = null
+            _messages.tryEmit("Couldn't send the recoloured copy: ${it.message}")
+        }
+    }
+
     /** Debug only: sends a ready-made face file (from the app's external files folder) as it is. */
     fun sendFaceFileToWatch(name: String) {
         val protocol = ble.protocol

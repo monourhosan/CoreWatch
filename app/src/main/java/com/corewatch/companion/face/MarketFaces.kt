@@ -110,5 +110,28 @@ class MarketFaces(private val context: Context) {
 
         private fun u16(b: ByteArray, o: Int) = (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8)
         private fun u32(b: ByteArray, o: Int) = u16(b, o) or (u16(b, o + 2) shl 16)
+
+        /**
+         * Research only, for a COPY: inverts every background pixel (RGB565 bitwise NOT — a strong, clearly visible
+         * colour change, not a stray byte) and returns a new array of the same size; [b] itself is never touched.
+         * The background is image #1 (right after the preview), stored raw and whole-screen sized, so this changes
+         * only real colour data and nothing else in the file. Used to test whether a genuine colour edit, as opposed
+         * to an arbitrary single byte, can still pass the watch's integrity check.
+         */
+        fun recolorBackground(b: ByteArray): ByteArray {
+            val out = b.copyOf()
+            val w = u16(b, 1536 + 12 + 8)
+            val h = u16(b, 1536 + 12 + 10)
+            val bgStart = UI + u32(b, UI + 68)
+            val bgEnd = bgStart + w * h * 2
+            require(w in 1..480 && h in 1..480 && bgEnd <= out.size) { "background image out of range" }
+            var p = bgStart
+            while (p + 1 < bgEnd) {
+                out[p] = out[p].toInt().inv().toByte()
+                out[p + 1] = out[p + 1].toInt().inv().toByte()
+                p += 2
+            }
+            return out
+        }
     }
 }

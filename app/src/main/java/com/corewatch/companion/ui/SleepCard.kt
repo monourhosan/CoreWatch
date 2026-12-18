@@ -14,8 +14,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Bloodtype
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.corewatch.companion.data.Reading
+import com.corewatch.companion.data.ReadingType
 import com.corewatch.companion.data.SleepStage
 import java.time.Instant
 import java.time.ZoneId
@@ -70,18 +75,54 @@ private fun dayOf(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefau
 private fun short(min: Long) = if (min >= 60) "${min / 60}h%02d".format(min % 60) else "${min}m"
 private fun dur(min: Long) = if (min >= 60) "${min / 60} h ${min % 60} min" else "$min min"
 
-/** Last night's sleep with its stages, plus the earlier nights. [sessions] are SLEEP readings. */
+/** A score this app works out from the stage minutes the watch recorded — not a number the watch itself reports. */
+private enum class SleepQuality(val label: String, val color: Color) {
+    GOOD("Good", StepGreen), FAIR("Fair", CalorieOrange), POOR("Needs attention", HeartRed), UNKNOWN("Not enough detail", Color.Gray)
+}
+
+/**
+ * A transparent, locally-computed estimate: rewards total time asleep and a healthy deep+REM share,
+ * penalises time spent awake. There is no proprietary "sleep score" on this watch — this is the app's
+ * own simple formula over the stage minutes it already decoded.
+ */
+private fun qualityOf(night: Reading): SleepQuality {
+    val stages = night.stageMinutes()
+    val total = stages.values.sum()
+    if (total <= 0) return SleepQuality.UNKNOWN
+    val hours = total / 60.0
+    val restorative = (stages[SleepStage.DEEP] ?: 0) + (stages[SleepStage.REM] ?: 0)
+    val restorativeShare = restorative.toDouble() / total
+    val awakeShare = (stages[SleepStage.AWAKE] ?: 0).toDouble() / total
+    return when {
+        hours >= 6.5 && restorativeShare >= 0.35 && awakeShare <= 0.08 -> SleepQuality.GOOD
+        hours >= 5.0 && restorativeShare >= 0.22 && awakeShare <= 0.15 -> SleepQuality.FAIR
+        else -> SleepQuality.POOR
+    }
+}
+
+private const val BUCKET_MS = 10 * 60_000L
+private fun bucketStart(t: Long) = (t / BUCKET_MS) * BUCKET_MS
+
+/** Averages [readings] of the given value selector into 10-minute buckets inside [from, until]. */
+private fun bucket10Min(readings: List<Reading>, from: Long, until: Long, value: (Reading) -> Double): List<Pair<Long, Double>> =
+    readings.filter { it.time in from..until }
+        .groupBy { bucketStart(it.time) }
+        .toSortedMap()
+        .map { (t, rs) -> t to rs.map(value).average() }
+
+/** Last night's sleep with its stages, plus the earlier nights. [allReadings] is the full reading history. */
 @Composable
-fun SleepCard(sessions: List<Reading>, restingHr: Reading?) {
-    val nights = sessions.sortedByDescending { it.time }
+fun SleepCard(allReadings: List<Reading>, restingHr: Reading?) {
+    val nights = allReadings.filter { it.type == ReadingType.SLEEP }.sortedByDescending { it.time }
     var selected by remember { mutableStateOf(0) }
     var showAll by remember { mutableStateOf(false) }
+    var showHrDetail by remember { mutableStateOf(false) }
 
-    SectionCard {
+    SectionCard(flashKey = nights.firstOrNull()?.id) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Bedtime, null, tint = SleepPurple)
+            Icon(Icons.Filled.Bedtime, null, tint = SleepPurple, modifier = Modifier.size(28.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Sleep", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text("Sleep", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             restingHr?.let { Text("Resting HR ${it.value.toInt()} bpm", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         val night = nights.getOrNull(selected.coerceAtMost(nights.lastIndex.coerceAtLeast(0)))
@@ -94,16 +135,31 @@ fun SleepCard(sessions: List<Reading>, restingHr: Reading?) {
         }
         val stages = night.stageMinutes()
         val asleep = (night.value * 60).toLong()
+        val from = night.time
+        val until = night.endTime ?: night.time
         Text(
-            (if (night.isNap) "Nap · " else "") + dayOf(night.endTime ?: night.time) + " · " + hm(night.time) + " – " + hm(night.endTime ?: night.time),
+            (if (night.isNap) "Nap · " else "") + dayOf(until) + " · " + hm(from) + " – " + hm(until),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(verticalAlignment = Alignment.Bottom) {
-            Text("${asleep / 60}", fontSize = 44.sp, fontWeight = FontWeight.Bold)
-            Text(" h ", modifier = Modifier.padding(bottom = 8.dp))
-            Text("${asleep % 60}", fontSize = 44.sp, fontWeight = FontWeight.Bold)
-            Text(" min asleep", modifier = Modifier.padding(bottom = 8.dp))
+            Text("${asleep / 60}", fontSize = 48.sp, fontWeight = FontWeight.Bold)
+            Text(" h ", modifier = Modifier.padding(bottom = 10.dp))
+            Text("${asleep % 60}", fontSize = 48.sp, fontWeight = FontWeight.Bold)
+            Text(" min asleep", modifier = Modifier.padding(bottom = 10.dp))
         }
+
+        // ---- Sleep quality (an app-computed estimate, clearly labelled as such) ----
+        val quality = qualityOf(night)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(10.dp).background(quality.color, CircleShape))
+            Spacer(Modifier.width(8.dp))
+            Text("Sleep quality: ${quality.label}", fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
+        }
+        Text(
+            "Estimated by this app from the time asleep and the deep/REM share the watch recorded — not a score the watch itself reports.",
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
         val segs = night.segments.orEmpty()
         if (segs.isNotEmpty()) {
             Hypnogram(night, Modifier.fillMaxWidth().height(96.dp))
@@ -129,6 +185,75 @@ fun SleepCard(sessions: List<Reading>, restingHr: Reading?) {
         } else {
             Text("This night has no stage detail from the watch.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+
+        // ---- Heart rate overnight, bucketed every 10 minutes ----
+        val hrNight = allReadings.filter { it.type == ReadingType.HEART_RATE }
+        val hrBuckets = bucket10Min(hrNight, from, until) { it.value }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Favorite, null, tint = HeartRed, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Heart rate overnight", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        }
+        if (hrBuckets.size >= 2) {
+            val vals = hrBuckets.map { it.second }
+            Text(
+                "avg ${vals.average().toInt()} bpm · min ${vals.min().toInt()} · max ${vals.max().toInt()} · ${hrBuckets.size} ten-minute readings",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            LineChart(hrBuckets, HeartRed, Modifier.fillMaxWidth().height(80.dp))
+            TextButton(onClick = { showHrDetail = !showHrDetail }) { Text(if (showHrDetail) "Hide every reading" else "Show every 10-minute reading") }
+            if (showHrDetail) {
+                hrBuckets.forEach { (t, v) -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(hm(t), style = MaterialTheme.typography.bodySmall)
+                    Text("${v.toInt()} bpm", style = MaterialTheme.typography.bodySmall)
+                } }
+            }
+        } else {
+            Text(
+                "No heart-rate samples from the watch fall inside this sleep period yet.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        // ---- Blood pressure during sleep ----
+        val bpNight = allReadings.filter { it.type == ReadingType.BLOOD_PRESSURE && it.time in from..until }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Bloodtype, null, tint = OxygenBlue, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Blood pressure during sleep", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        }
+        if (bpNight.isNotEmpty()) {
+            val sys = bpNight.map { it.value }.average().toInt()
+            val dia = bpNight.mapNotNull { it.value2 }.takeIf { it.isNotEmpty() }?.average()?.toInt()
+            Text(
+                "avg $sys${dia?.let { "/$it" } ?: ""} mmHg from ${bpNight.size} reading${if (bpNight.size == 1) "" else "s"} taken overnight",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            bpNight.sortedBy { it.time }.forEach { r ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(hm(r.time), style = MaterialTheme.typography.bodySmall)
+                    Text("${r.value.toInt()}${r.value2?.let { "/${it.toInt()}" } ?: ""} mmHg", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        } else {
+            Text(
+                "The watch didn't take a blood-pressure reading during this sleep period.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        // ---- Body temperature: honest limitation, not fabricated ----
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Thermostat, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Body temperature", style = MaterialTheme.typography.titleSmall)
+        }
+        Text(
+            "Not available — the XINJI-C1/CORE C1 has no body-temperature sensor, so CoreWatch can't show this (it would have to be made up).",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 
         if (nights.size > 1) {
             HorizontalDivider(Modifier.padding(vertical = 4.dp))

@@ -158,6 +158,8 @@ class FissionProtocol(
         // Workouts: the last 30 days (a workout is only a few hundred bytes), plus the day totals as a cross-check.
         enqueue(BigRequest(CMD_EXERCISE_REPORT, LocalDate.now().minusDays(30).atStartOfDay(ZoneId.systemDefault()).toEpochSecond(), now))
         enqueue(BigRequest(CMD_DAYS_REPORT, from, now))
+        // Minute-by-minute heart rate recorded during workouts.
+        enqueue(BigRequest(CMD_EXERCISE_DETAIL, LocalDate.now().minusDays(30).atStartOfDay(ZoneId.systemDefault()).toEpochSecond(), now))
         // Spot measurements taken by hand on the watch (heart rate and SpO2), kept for 60 days on the watch.
         enqueue(BigRequest(CMD_HAND_MEASURE, LocalDate.now().minusDays(60).atStartOfDay(ZoneId.systemDefault()).toEpochSecond(), now))
         // Sleep: always the last week, so each night's record (which the watch can still revise in the morning) is refreshed.
@@ -606,7 +608,10 @@ class FissionProtocol(
 
     private fun decode(cmd: Int, c: ByteArray) {
         val readings = mutableListOf<Reading>()
-        if (rawDump.remove(cmd)) link.log("Raw %04X: %d bytes %s".format(cmd, c.size, hexPreview(c)))
+        if (rawDump.remove(cmd)) {
+            link.log("Raw %04X: %d bytes".format(cmd, c.size))
+            hexPreview(c, c.size).chunked(1000).forEachIndexed { i, s -> link.log("RAW%04X.%03d %s".format(cmd, i, s)) }
+        }
         when (cmd) {
             CMD_HARDWARE_INFO or 0x8000 -> decodeHardwareInfo(c)
             CMD_MEASURE_INFO or 0x8000 -> decodeMeasureInfo(c)
@@ -687,6 +692,25 @@ class FissionProtocol(
                 if (t > MIN_EPOCH) {
                     if (hr in 30..230) readings += reading("hr", ReadingType.HEART_RATE, t, hr.toDouble())
                     if (o2 in 70..100) readings += reading("o2", ReadingType.SPO2, t, o2.toDouble())
+                }
+            }
+            // Exercise detail 0x0184: blocks of 736 bytes (padded with FF), at most 60 samples per block, one per
+            // minute. Header: [0:4] time of first sample, [4:8] workout start, [8:10] interval s (60), [10:12] count,
+            // [12:14] record size (12). Record: [0:4] pace s/km (guess), [4:6] kcal/min (guess), [6] heart rate,
+            // rest unknown. Byte 6 is heart rate: 60..145 while walking, 0 once the watch is off the wrist
+            // (the "5 h" workout on 15 Dec has HR for 8 min, then zeros). Only HR is used.
+            CMD_EXERCISE_DETAIL or 0x8000 -> forBlocks(c, 736) { o ->
+                val t0 = le(c, o, 4)
+                val step = le(c, o + 8, 2)
+                val count = le(c, o + 10, 2).toInt()
+                val size = le(c, o + 12, 2).toInt()
+                if (t0 > MIN_EPOCH && step in 1..600 && size >= 8 && count in 1..60) {
+                    for (i in 0 until count) {
+                        val p = o + 16 + i * size
+                        if (p + size > c.size) break
+                        val hr = c[p + 6].toInt() and 0xFF
+                        if (hr in 35..220) readings += reading("hr", ReadingType.HEART_RATE, t0 + i * step, hr.toDouble())
+                    }
                 }
             }
             // Exercise report, 256 bytes per workout (OnWear parseExerciseReport). Little-endian:
@@ -897,6 +921,7 @@ class FissionProtocol(
         const val CMD_DAYS_REPORT = 0x0110
         const val CMD_EXERCISE_REPORT = 0x0115
         const val CMD_HAND_MEASURE = 0x0118
+        const val CMD_EXERCISE_DETAIL = 0x0184
         private const val MIN_EPOCH = 1_500_000_000L
         const val CMD_SLEEP_RECORD = 0x0113
         const val CMD_CUR_SLEEP_RECORD = 0x0117
