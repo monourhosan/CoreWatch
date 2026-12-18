@@ -324,7 +324,8 @@ class WatchBleClient(private val context: Context, val protocol: WatchProtocol) 
                 val ascii = String(bytes.map { b -> if (b in 32..126) b.toInt().toChar() else '.' }.toCharArray())
                 // Per-block upload chatter (AT+FSS:23,n progress, 83F0/83F3 block acks) is summarised by the protocol instead.
                 val chatter = ascii.startsWith("AT+FSS:23,") ||
-                    (bytes.size == 20 && (bytes[6].toInt() and 0xFF) == 0x83 && (bytes[7].toInt() and 0xF0) == 0xF0)
+                    (bytes.size == 20 && (bytes[6].toInt() and 0xFF) == 0x83 && (bytes[7].toInt() and 0xF0) == 0xF0) ||
+                    (uuid == RealtekDfu.DFU_CONTROL && bytes.size >= 3 && bytes[1] == 0x0A.toByte() && bytes[2] == 0x01.toByte())
                 if (!chatter) log("${if (notification) "◀" else "R"} ${GattUuids.shortName(uuid)}  ${bytes.toHex()}  |$ascii|")
                 handler.post { runCatching { protocol.onNotification(uuid, bytes) }.onFailure { log("Protocol error: ${it.message}") } }
             }
@@ -353,7 +354,10 @@ class WatchBleClient(private val context: Context, val protocol: WatchProtocol) 
             return false
         }
         // Bulk transfers (watch faces) would flood the log, so only the start of long writes is shown.
-        if (bytes.size <= 40) log("▶ ${GattUuids.shortName(characteristic)}  ${bytes.toHex()}")
+        val dfuChatter = (characteristic == RealtekDfu.DFU_CONTROL && bytes.firstOrNull() == 0x0A.toByte()) ||
+            characteristic == RealtekDfu.DFU_DATA
+        if (dfuChatter) Unit
+        else if (bytes.size <= 40) log("▶ ${GattUuids.shortName(characteristic)}  ${bytes.toHex()}")
         else if (verboseWrites) log("▶ ${GattUuids.shortName(characteristic)}  ${bytes.copyOf(24).toHex()} … (${bytes.size} bytes)")
         enqueue {
             val g = gatt ?: return@enqueue false
@@ -370,6 +374,16 @@ class WatchBleClient(private val context: Context, val protocol: WatchProtocol) 
                 }
             }
         }
+        return true
+    }
+
+    /** Read a characteristic once; the value is logged as "R <char> <hex>" (debug probe). */
+    fun read(characteristic: UUID): Boolean {
+        val ch = gatt?.services?.flatMap { it.characteristics }?.firstOrNull { it.uuid == characteristic } ?: run {
+            log("Characteristic ${GattUuids.shortName(characteristic)} not found")
+            return false
+        }
+        read(ch)
         return true
     }
 

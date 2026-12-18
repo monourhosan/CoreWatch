@@ -82,6 +82,8 @@ class FissionProtocol(
 
     override fun onDisconnected() {
         if (upload != null) failUpload("the watch disconnected")
+        dfu?.onDisconnected()
+        if (dfuFile != null) finishDfu("the watch disconnected")
         connected = false
         handshakeDone = false
         queue.clear()
@@ -132,7 +134,7 @@ class FissionProtocol(
     }
 
     override fun requestSync() {
-        if (!connected || !bound || upload != null) return
+        if (!connected || !bound || upload != null || dfuFile != null) return
         // A sync is already running, or one finished moments ago.
         if (inFlight != null || queue.isNotEmpty()) return
         val nowMs = System.currentTimeMillis()
@@ -178,7 +180,7 @@ class FissionProtocol(
             "GBS" -> value.substringBefore(',').toIntOrNull()?.let { link.emit(WatchEvent.Battery(it)) }
             "GSV" -> link.emit(WatchEvent.Info("Firmware", value))
             "BDQ", "GBK", "CSC", "AUT" -> if (!bound) onBound("$name:$value") else link.log("$name:$value")
-            "SUM" -> onUploadReady(value)
+            "SUM" -> if (dfuFile != null) onDfuReady(value) else onUploadReady(value)
             // File-transfer state: "25,1" = ready for face data, "25,0" = left that mode.
             // "23,<percent>" = transfer progress (logged every 25 %), anything else is logged as it is.
             "FSS" -> when {
@@ -253,7 +255,68 @@ class FissionProtocol(
     override fun onNotification(characteristic: UUID, bytes: ByteArray): Boolean = when (characteristic) {
         AT_NOTIFY -> { onAtReply(String(bytes, Charsets.US_ASCII)); true }
         BIG_NOTIFY, STREAM_NOTIFY -> { onBigData(bytes); true }
+        RealtekDfu.DFU_CONTROL -> { dfu?.onControl(bytes); true }
         else -> false
+    }
+
+    // ---------------- Realtek DFU (market-style UI_v2.1 faces) ----------------
+    //
+    // As OnWear Pro installs a market face (FissionSdk.readyStartDfu → FissionSdkBleManage.startDfu):
+    //  AT+CCS:1 (fast connection), AT+SUM:1 (the watch answers AT+SUM:1), two seconds later the Realtek
+    //  silent DFU on the same connection (RealtekDfu). The watch restarts into the new face at the end.
+
+    private var dfuFile: ByteArray? = null
+    private var dfu: RealtekDfu? = null
+
+    private fun startDfu(file: ByteArray) {
+        dfuFile = file
+        queue.clear()
+        link.log("Watch face: ${file.size} bytes, installing with Realtek DFU")
+        link.emit(WatchEvent.FaceUpload(0))
+        waitForIdleThenDfu(0)
+    }
+
+    private fun waitForIdleThenDfu(waitedMs: Int) {
+        if (dfuFile == null) return
+        if (inFlight != null && waitedMs < 10_000) {
+            handler.postDelayed({ waitForIdleThenDfu(waitedMs + 200) }, 200)
+            return
+        }
+        handler.removeCallbacks(requestTimeout)
+        inFlight = null
+        replyLength = 0
+        at("AT+CCS:1")
+        at("AT+SUM:1")
+        handler.postDelayed(dfuSumTimeout, 6_000)
+    }
+
+    private val dfuSumTimeout = Runnable { onDfuReady(null) }
+
+    private fun onDfuReady(value: String?) {
+        val file = dfuFile ?: return
+        if (dfu != null) return
+        handler.removeCallbacks(dfuSumTimeout)
+        link.log(if (value == null) "No answer to AT+SUM:1, starting DFU anyway" else "Watch ready for DFU (SUM:$value)")
+        val d = RealtekDfu(link, handler, file,
+            onProgress = { pc -> link.emit(WatchEvent.FaceUpload(pc.coerceAtMost(99))) },
+            onFinished = { error -> finishDfu(error) })
+        dfu = d
+        handler.postDelayed({ if (dfu === d) d.start() }, 2_000)
+    }
+
+    private fun finishDfu(error: String?) {
+        if (dfuFile == null) return
+        handler.removeCallbacks(dfuSumTimeout)
+        dfuFile = null
+        dfu = null
+        if (error == null) {
+            link.log("Watch face installed; the watch is restarting")
+            link.emit(WatchEvent.FaceUpload(100, done = true))
+        } else {
+            if (connected) at("AT+CCS:0")
+            link.log("Watch face install failed: $error")
+            link.emit(WatchEvent.FaceUpload(0, done = true, error = error))
+        }
     }
 
     // ---------------- Watch-face upload ----------------
@@ -284,7 +347,8 @@ class FissionProtocol(
 
     override fun uploadWatchFace(file: ByteArray) {
         check(connected && bound) { "The watch isn't connected" }
-        check(upload == null) { "A watch face is already being sent" }
+        check(upload == null && dfuFile == null) { "A watch face is already being sent" }
+        if (RealtekDfu.isDfuImage(file)) return startDfu(file)
         // Realtek watches take the face QuickLZ-framed with command 03F3; the classic face goes as it is with 03F0.
         val realtek = screenInfo?.chip == 2
         val data = if (realtek) com.corewatch.companion.face.RtkDial.pack(file) else file

@@ -16,7 +16,24 @@ new chat. Start a new chat with: *"Read README.md in D:\All App\watch and contin
 
 ---
 
-## Status (16 Dec 2026)
+## Status (18 Dec 2026)
+
+**Watch faces, the short version (18 Dec):** this watch (chip type 0 = Realtek Bee, IC type 9) ignores
+the classic Fission custom face that goes over `03F0`. That applies to ours, to OnWear's own build, and even to an
+OnWear *market* face file sent that way. OnWear installs market faces another way: as a Realtek image (id 0xFFFE,
+"UI_v2.1" format) over **Realtek's silent GATT DFU**, encrypted with AES-256. Both the format (`face/UiDial.kt`)
+and the DFU (`ble/RealtekDfu.kt`) are now implemented. The DFU is checked byte for byte against OnWear's own log
+of a successful install. "Send to watch" uses this path when the watch reports chip type 0.
+
+**Tested on the watch 18 Dec:** the DFU works. The market face (`market_4150.bin`) installs in ~15 s, validates
+(`10 03 01`) and the watch restarts into it; installing it again (same version) works too. **Our own UI_v2.1 face is
+rejected at validate with `10 03 05` (CRC/integrity error)** although every data buffer is accepted. The cause is the
+32 bytes at [884:916]: the market file with only those bytes zeroed is rejected the same way. They are not SHA-256,
+SHA3, BLAKE2, HMAC-SHA256 (DFU key) or an AES-wrapped hash of any start/end range tried (`tools/face` notes below),
+so they are probably a keyed hash or signature made by the vendor's packing tool. It covers the image data:
+the market file with **one background pixel changed** is also rejected (`10 03 05`), so no edited or app-built
+face can be installed until the algorithm (or key) is known. OnWear has no code that builds
+these files; market faces come ready-made from its server. See Next steps.
 
 | Feature | State |
 |---|---|
@@ -27,9 +44,12 @@ new chat. Start a new chat with: *"Read README.md in D:\All App\watch and contin
 | Today's steps, kcal and distance | ✅ Works (command 0x0102) |
 | Write to Health Connect | ✅ Works: HR (one record per hour), BP, SpO2, steps, **sleep sessions with stages**, calories, distance, resting HR (new permission, the user must allow it). **Automatic:** 20 s after each batch from the watch, at app start, and every 15 min. Verified in Health Connect's own data screen. |
 | Shown in Google Health (com.fitbit.FitbitMobile) | Heart rate shows on its Heart page. Sleep page still said "No data" right after the first staged write; Google Health reads Health Connect on its own schedule. Check again later. |
-| **Face actually shown on the watch** | ❌ Never yet. Every transfer completes (366 KB "Stacked Bold" on 16 Dec 19:45: 180/180 blocks, `FSS:23,100`), but the watch keeps its stock face, also after switching faces on the watch. Size is not the cause. The transfer steps match OnWear's code exactly (`startDial` type 1 → `AT+SUM:20`, 03F0, 2048-byte blocks, nothing after), so the watch must be rejecting the file contents. OnWear's own build `ref_1.bin` (233 KB, made by running OnWear's builder) dropped the link at block 50/114, twice. `AT+FSS:17,x` is music control, not a face result. |
-| Watch-face editor (text, font, colour, size, position, background) | ✅ Works |
-| 10 ready-made black faces + 2 originals | ✅ Added. Not yet checked on screen, because the phone was locked. |
+| **Face via Realtek DFU (UI_v2.1)** | 🟡 DFU verified on the watch 18 Dec: the market face installs and shows. Our own built face is rejected at validate (`10 03 05`) because of the unknown 32-byte integrity field. |
+| **Face actually shown on the watch (old 03F0 path)** | ❌ Never. Cause found 18 Dec: this firmware does not use 03F0 faces at all (a market face sent that way didn't show either). Every transfer completes (366 KB "Stacked Bold" on 16 Dec 19:45: 180/180 blocks, `FSS:23,100`), but the watch keeps its stock face, also after switching faces on the watch. Size is not the cause. The transfer steps match OnWear's code exactly (`startDial` type 1 → `AT+SUM:20`, 03F0, 2048-byte blocks, nothing after), so the watch must be rejecting the file contents. OnWear's own build `ref_1.bin` (233 KB, made by running OnWear's builder) dropped the link at block 50/114, twice. `AT+FSS:17,x` is music control, not a face result. |
+| **Studio tab** (18 Dec) | ✅ New 3rd tab (`ui/StudioScreen.kt`): live preview (tap/drag), 10 black-background designs in `face/PrebuiltFaces.kt` (5 clean, 5 busy, all with activity data), element editor, save/export PNG. **Design and export only: it has no "send to watch", because the watch rejects unsigned faces.** Verified on the phone. |
+| Official signing (18 Dec) | 🔎 No public tool found (searched Realtek/OnWear/XINJI). Next: ask the maker. Draft message, spec and 10 mockup PNGs are in `design-submission/`. PNGs come from the debug broadcast `--ez export_designs true` (files in the app's external `designs/` folder). |
+| Watch-face editor (old Watch face tab) | 🗑️ Removed from the app 18 Dec (the watch refuses app-built faces). The builder code (`DialBuilder`, `UiDial`, `WatchFaceRenderer`, view-model face functions) stays for research, reachable only through the debug broadcasts. |
+| Ready-made app faces | 🗑️ Removed 18 Dec (both the old 12 and the 10 redesigned ones). An old one left in the saved editor state is replaced by a plain face on load. |
 | Read screen size and chip type (command 0x0101) | ✅ Verified: 240×280, preview 160×187, chip type 0 |
 | **Install a face on the watch ("Send to watch")** | ✅ **Transfer works (16 Dec):** all blocks acknowledged, watch reports `AT+FSS:23,100`. Takes about 3.5 minutes. Whether the face *looks* right on the watch still needs the user's eyes (see Next steps). Three bugs were fixed to get here; see "Face upload: what went wrong". |
 
@@ -40,7 +60,7 @@ new chat. Start a new chat with: *"Read README.md in D:\All App\watch and contin
 | Tab | What it does |
 |---|---|
 | **Health** | Watch status and battery, live heart rate, tiles for steps, SpO2, blood pressure, sleep, calories and distance ("From the watch, x min ago"), and the Health Connect card: grant access, Sync now, and auto-sync. |
-| **Watch face** | The live preview: tap or drag text. A strip of **Ready-made faces**: tap one to load it. The open menu holds templates and saved faces. Each text layer has text with placeholders, font (10 families plus bold and italic), size, letter spacing, colour, alignment and X/Y. There's also shape, background colour and photo, Save, Export PNG and **Send to watch** (shows %). |
+| **Watch face** | Grid of the faces this watch accepts (market faces, with their own previews). Tap one → Install (about 15 s, the watch restarts into it) or Delete. **Import** adds face files; ⓘ explains how to get them from OnWear Pro. Shows install progress. |
 | **Device** | MAC address, connect, device info, Bluetooth services, a packet log, and a raw-bytes sender. |
 
 ### Placeholders and what stays live on the watch
@@ -49,8 +69,11 @@ The watch's custom-face format only redraws these itself: **`{time}` `{time12}` 
 
 Everything else is drawn into the background image when the face is sent and then never changes on the watch. That covers labels, symbols, `{hr}`, `{steps}`, `{battery}`, `{kcal}`, `{spo2}`, `{month}`, `{year}`, `{sec}` and `{ampm}`. The app says so when sending. The 10 ready-made faces use only live fields plus decoration.
 
-Ready-made black faces: Neon Pulse, Stacked Bold, Minimal Mono, Gold Classic, Terminal, Split Accent,
-Sport, Ocean, Rose, Calendar. They're defined in `face/WatchFace.kt` → `DefaultFaces.blackFaces`, drawn for 240×280.
+The app no longer has ready-made or editor faces (removed 18 Dec): this watch only installs signed market faces.
+
+
+
+
 
 ---
 
@@ -82,6 +105,11 @@ $env:JAVA_HOME="C:\Program Files\Android\openjdk\jdk-21.0.8"; .\gradlew.bat asse
 ```
 
 - `--ez face_upload true` does the same as tapping Send to watch.
+
+- `--ez face_build true` builds the face and saves `files/face_last.bin` without sending it.
+- `--es face_file <name>` sends a file from the app's external files folder as it is (an MP image goes by DFU).
+- `--es char <uuid> --ez read true` reads a characteristic once; the value appears in the log as `R <char> <hex>`.
+- The phone must be **unlocked** for any of this: on a locked Oppo/Realme phone the app is frozen.
 - `--ez health_sync true` runs a Health Connect sync.
 - `--es char <uuid> --es hex <hex>` (or `--es text <ascii>`) writes raw bytes to a characteristic.
 
@@ -111,10 +139,13 @@ connects: unlock the phone, open the app, then tap the watch.
 | `ble/WatchBleClient.kt` | Scan, connect, MTU 247, GATT operation queue, notifications, log. `WatchEvent` (HeartRate, Battery, Readings, Info, Summary, FaceUpload) |
 | `ble/WatchProtocol.kt` | `WatchLink` and `WatchProtocol` interfaces, `ScreenInfo` |
 | `ble/FissionProtocol.kt` | **The watch protocol:** handshake and bind, sync queue, all decoders, hardware info, face upload |
-| `face/WatchFace.kt` | Face model, placeholders, `DefaultFaces` (templates), storage |
+| `face/WatchFace.kt` | Face model, placeholders, `DefaultFaces.first()` (plain default for the debug builder), storage |
 | `face/WatchFaceRenderer.kt` | Draws a face, shared by the preview and PNG export |
-| `face/DialBuilder.kt` | Turns an editor face into a watch file. It splits live fields from static text and renders glyphs in the element's font and colour. |
-| `face/FissionDial.kt` | Classic Fission face file (the format **this watch** uses) |
+| `face/DialBuilder.kt` | (Research/debug only) turns a face model into a watch file. It splits live fields from static text and renders glyphs. |
+| `face/UiDial.kt` | **UI_v2.1 face file (market format) — what this watch shows.** Built by `DialBuilder` for chip type 0 |
+| `face/MarketFaces.kt` | Library of imported market faces (files/market_faces/), validation, preview decoding |
+| `ble/RealtekDfu.kt` | Realtek silent GATT DFU (AES-256, buffer check) that installs UI_v2.1 faces. Started by `FissionProtocol.uploadWatchFace` when the file is an MP image |
+| `face/FissionDial.kt` | Classic Fission face file (03F0). This watch accepts the transfer but never shows the face |
 | `face/RtkDial.kt` | Realtek "album" face file plus QuickLZ block framing (other Fission watches, chip type 2) |
 | `data/*` | Readings store (`ReadingRepository`, merge by id), prefs (`AppPrefs`) |
 | `health/HealthConnectManager.kt` | Health Connect read/write. HR as one record per clock hour, sleep with stages, resting HR. `deleteOwnSteps` / `deleteOwnHeartRate` (one-time cleanups, flags in `AppPrefs`) |
@@ -231,6 +262,65 @@ Also: Oppo/Realme phones freeze the app when the screen goes off. `WatchLinkServ
   - Glyphs are drawn on black. OnWear's glyphs are on black too, so the firmware probably treats black as transparent. **Unconfirmed.**
 - Other constants from OnWear (other SP_ fields exist: SP_HEARTBEAT 11, SP_STEPS 127, SP_SPO2 10, battery 27-29…). OnWear doesn't use them in custom faces, so live HR or steps on a face is possible in principle but untested.
 
+### Market-style faces: UI_v2.1 over Realtek silent DFU (this watch, 18 Dec)
+
+**How OnWear installs a market face** (`FissionSdk.readyStartDfu` → `FissionSdkBleManage.startDfu`, seen in
+OnWear's log of 16 Dec 20:41, which includes the Realtek SDK's own trace, tag `clx`):
+1. `AT+CCS:1` (fast connection), then `AT+SUM:1`. The watch echoes `AT+SUM:1`.
+2. Two seconds later, Realtek DFU (`com.realsil.sdk:rtk-dfu:3.10.5`, `GattDfuAdapter`) on the same link.
+   DfuConfig: OTA work mode 0x10 (silent), protocol type from the watch, buffer check on, breakpoint resume off,
+   secret key (64 hex chars, kept out of the repo: `dfu.key=` in the git-ignored `local.properties`; read from
+   OnWear's `FissionSdkBleManage.b`).
+3. The watch restarts into the new face ~1 s after the activate command (it was back 13 s later).
+
+**What the watch reports** (read with the `--ez read true` probe below):
+- OTA service `0000d0ff-3c17-d293-8e48-14fe2e4da212`: `fff3` protocol type = `12 00` (0x0012), `fff1` device
+  info = `09 01 00 07 00 08 00 00 F0 0F 00 00` (IC 9, spec 1, flags 0x07 = buffer check + AES on + AES mode 1
+  (all 16-byte blocks), max buffer check 0x0800), `ffd2` MAC, `ffd3`/`ffd4` patch/app version, `ffe0` image versions.
+- DFU service `00006287-…`: data `6387` (write without response), control point `6487` (write + notify).
+
+**DFU protocol 0x0012, silent mode** (SDK classes `n.e`/`n.g`; implemented in `ble/RealtekDfu.kt`). Control point
+answers are notifications `[10][opcode][status 1=ok][data]`:
+
+| Step | Write to 6487 | Answer |
+|---|---|---|
+| Enable buffer check | `09` | `10 09 01` + max buffer u16 (2048) + MTU u16 (247) |
+| Target image info | `06 FE FF` | `10 06 01` + version + offset (0) |
+| Start | `01` + AES(12-byte control header + 4 zero bytes) | `10 01 01` |
+| Receive from offset 12 | `02 FE FF 0C 00 00 00` | **none**: the SDK only waits for the write to succeed, then streams |
+| Data | 2048-byte buffers to 6387 in 240-byte packets, then `0A` + size u16 + check (2 bytes) | `10 0A 01` + offset u32 (12 + bytes so far) |
+| Validate | `03 FE FF` | `10 03 01` |
+| Activate and reset | `04` | none, the watch reboots |
+
+- Data = the file after its 512-byte MP header and 12-byte control header (243 844 bytes for the market face).
+- AES-256-ECB with the key above, no byte swapping (`libRtkAesJni.so` is a plain table AES). Every whole
+  16-byte block of every packet is encrypted. A trailing part under 16 bytes is sent as it is.
+- Check value: XOR of the encrypted buffer's little-endian 16-bit words, written high byte first.
+- Packet size = (MTU − 3) rounded down to 16 = 240.
+- `tools/face/verify_dfu.py <ota.bin>` reproduces OnWear's logged start packet `58A4D11E…286A` and the first 10
+  buffer checks exactly.
+
+**UI_v2.1 face file** (`face/UiDial.kt`; reverse-engineered from the market face `ota.bin`, 244 368 bytes):
+- [0:512] MP header items `id u16, len u8, value`: 0x01 bin id 0x0903, 0x02 version 0x08000000, 0x03 part number
+  (00 + 31×FF), 0x04 data length (= file − 512), 0x11 OTA version 1, 0x12 image id 0xFFFE, 0x14 image size,
+  0x15 secure version 0, 0x16 image version, 0x22 = 2; zeros after.
+- [512:1536] image header: `09 00 70 19 FE FF 00 00` + payload length (file − 1536), UUID
+  `1d6a69f12f38ea1182a767370a3ca32e` at 524, version at 608, FF elsewhere. [884:916] holds 32 bytes in the
+  market file; no SHA-256 of any region matched (also tried byte-reversed). OnWear's own header writes zeros there, so we do too.
+- [1536:2560] element table: [0:4] time, [8:12] preview 160×187, 16 entries at 12 + 48·i (x, y, **one glyph's**
+  w/h, **index of its first image**, icon (4 digits, 1 weekday, 0 background), +18 = 1 in every entry, +19 = 1 if
+  compressed), shows/count bytes at 780 + 2i (FF/1 background, 3/2 hour, 4/2 minute, 7/4 weekday, 2/2 day, 1/2 month),
+  checksum at 846 = inverted sum of table[0:10]. Everything else is 0.
+- [2560:] `UI_v2.1\0`, u32 0, u32 image count, zeros, at +52 header size (64 + 4·count), +56 total image bytes,
+  +60 time, +64 image offsets (from 2560). Images: preview, background (raw RGB565 BE), then each element's glyphs
+  (digits 0-9; weekdays: 7 Chinese then 7 in the second language, Sunday first). Footer 18 bytes:
+  `UI_v2.1\0` + u32 0 + time + `FF FF`.
+- Compressed images: H × u32 row offsets (from the image start), then per row ops `[L][R][L colours BE]`
+  ("these L colours, R times"). We write runs as `01 n c` and literals as `n 01 c…`. Glyphs are **opaque**,
+  so `DialBuilder` paints each glyph on the average colour of the background under it.
+- `tools/face/check_ui.py <file> <out.png> [HH MM weekday day month]` checks every field like the watch would and
+  renders the face (verified on the market face).
+
 **Realtek album face** (`RtkDial.kt`, for chip type 2 watches, not this one):
 - Layout: "HGWF" 64-byte header, ARGB8565/RGB565 resources with 8-byte headers, a JSON element list (func 43 background, 47 time, 8 week, 2 day), and a CRC-32 (table 0xEDB88320, init 0, no final xor).
 - The whole file is wrapped in "PCBL" 32-byte block headers with QuickLZ *stored* (uncompressed) blocks.
@@ -240,7 +330,36 @@ Also: Oppo/Realme phones freeze the app when the screen goes off. `WatchLinkServ
 
 ## Next steps
 
-1. **Capture a real OnWear Pro face upload** (Android "Bluetooth HCI snoop log", then `adb bugreport`) on a face that OnWear itself gets to show, and compare its file byte for byte with ours. First confirm that OnWear's own custom face shows on this watch at all.
+1. **Find how the 32-byte integrity field at [884:916] is made.** Everything else about custom faces works.
+   Ideas, best first:
+   - Download 2-3 more market faces in OnWear (they land in `/sdcard/Android/data/com.linwear.top/files/Download/`)
+     and compare: same-size/same-layout faces with different fields narrow it down.
+   - Realtek's PC packing tool / Bee SDK docs (`prepend_header`, "MP Pack Tool") for this IC type (9).
+   - The watch firmware (if a firmware DFU file can be captured from OnWear) would show the check.
+   Already ruled out (scripts `tools/face/hash2.py`…`hash7.py <ota.bin>`): SHA-256/SHA3/BLAKE2s over any
+   4-byte-aligned range from starts 0/512/520-528/…/2560 to every end, field raw/zero/FF/skipped, 32-bit word
+   swaps, AES-encrypted stream, HMAC-SHA256 with the DFU key (and halves), ctrl-flag variants, FF/00 flash padding.
+2. Done 18 Dec: **"Faces for your watch" picker** at the top of the Watch face tab (`face/MarketFaces.kt`,
+   `MarketFacesSection` in `ui/WatchFaceScreen.kt`, `AppViewModel.installMarketFace` etc.). Import (system file picker,
+   several at once) checks the file is a UI_v2.1 image for IC type 9, copies it to `files/market_faces/`, shows the
+   face's own preview (image 0, decoded from the file), and installs it by DFU on tap. `.bin` market faces dropped
+   into the app's external files folder (adb push) are imported automatically on the next refresh. Verified on the watch.
+   OnWear saves every download as `Android/data/com.linwear.top/files/Download/ota.bin` (overwritten each time); the
+   user has to copy it out (file manager or computer) because other apps can't read that folder.
+   **18 Dec: faces collected from OnWear.** OnWear's face market only opens while OnWear is paired to the watch
+   (stop CoreWatch, OnWear → Connect Device → XINJI-C1, confirm on the watch). My → Change your Watch face → My →
+   "My Watch Faces" lists the faces on the user's account (free). Each face's page has "Sync Watch Faces", which
+   downloads it to `ota.bin` and installs it. The files were pulled with adb after each sync and pushed into
+   CoreWatch's external files folder, where the picker imports them. Scripts: `tools/face/grab.ps1`, `grab_all.ps1`.
+   Paid faces (US$0.99) were not touched. Collected: 13 from "My Watch Faces" + 4 more from "Favorite" (OnWear ids
+   4599 4606 4677 4678 4681 4682 4702 4703 4708 4719 4726 4736 4738 4749 4761 4770 4773; 4756 = Big Digits Grey,
+   already in). All 18 are in the app's picker on the user's phone under readable names; "Activity Dashboard" (4677)
+   was installed from the picker and validated (`10 03 01`). After using OnWear, force-stop it: CoreWatch then
+   reconnects with its stored bind key (no re-pairing was needed).
+   Newer market faces use more element types than our builder knows: compressed background (+19 = 1 on the
+   background entry), AM/PM (shows 6 and 9), heart rate (0x0B), steps (0x7F), fixed images (FF with icon 1).
+   `check_ui.py` renders them (non-digit fields show their first image).
+3. (old) A Bluetooth HCI snoop capture of OnWear is no longer needed for faces.
 2. **Google Health sleep:** check later whether it picks up the staged sessions from Health Connect. If it never does, compare with what OnWear writes (title "Nighttime sleep", same stage types).
 3. **If digits show as black boxes on a photo background**, the firmware doesn't treat black as transparent. Bake a background crop into each glyph, or advise solid backgrounds.
 4. **Check the weekday order:** Sunday-first was assumed. The watch shows the wrong weekday if not; fix `DialBuilder.weekNames()`.
@@ -264,4 +383,13 @@ Also: Oppo/Realme phones freeze the app when the screen goes off. `WatchLinkServ
   - `showmethod.py <dump> <pkg.Class.method>` prints a method's bytecode.
   - `extract_class.py <dump> <out> <Lpkg/Class>` copies one class out of a big dump.
   - `whichclass.py <dump> <line>` tells which method a line of a dump belongs to.
+  - `strmeth.py <dump> <regex>` lists the methods whose code matches (e.g. a log string).
+  - `dm.py <dump> <method prefix>...` prints methods compactly, without logging noise.
+  - `sodis.py <lib.so> [symbol]` lists or disassembles functions in an arm64 library (needs `pip install capstone pyelftools`; run without `-I`).
+- **Realtek DFU SDK** (inside OnWear, classes7): `D:\Android\onwear\realsil.txt` (all `com.realsil.sdk`),
+  `rtk_n.txt` (protocol 0x12 tasks `n.*`, `m.e`, `BaseDfuTask`, `DeviceInfo`, `k.*`), `rtk_m.txt` (`m.*`, image streams).
+  Native libs from `split_config.arm64_v8a.apk`: `libRtkAesJni.so`, `libRtkGraphicsCompress.so`.
+- **OnWear's own logs** (with the Realtek SDK trace) were pulled to the session scratchpad from
+  `/sdcard/Android/data/com.linwear.top/files/log/`, along with the market face `files/Download/ota.bin`
+  (also on the phone as `/sdcard/Android/data/com.corewatch.companion/files/market_4150.bin`).
 - `tools\btsnoop_parse.py` parses an Android Bluetooth HCI snoop log, if a capture of OnWear is ever needed.

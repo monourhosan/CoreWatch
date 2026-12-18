@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Watch
@@ -101,8 +102,23 @@ class MainActivity : ComponentActivity() {
                 override fun onReceive(c: android.content.Context, i: Intent) {
                     if (i.getBooleanExtra("health_sync", false)) { vm.syncHealth(); return }
                     if (i.getBooleanExtra("face_upload", false)) { vm.sendFaceToWatch(); return }
+                    if (i.getBooleanExtra("export_designs", false)) {
+                        // Renders the 10 Studio designs at 240x280 (x3) into files/designs/ for adb pull.
+                        val dir = java.io.File(getExternalFilesDir(null), "designs").apply { mkdirs() }
+                        val data = vm.currentFaceData()
+                        com.corewatch.companion.face.PrebuiltFaces.all.forEachIndexed { n, f ->
+                            val big = f.copy(widthPx = 720, heightPx = 840, elements = f.elements.map { e -> e.copy(sizePx = e.sizePx * 3) })
+                            val bmp = com.corewatch.companion.face.WatchFaceRenderer.renderBitmap(big, data, null)
+                            java.io.File(dir, "%02d_%s.png".format(n + 1, f.name.replace(' ', '_'))).outputStream().use {
+                                bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+                            }
+                        }
+                        return
+                    }
+                    if (i.getBooleanExtra("face_build", false)) { vm.sendFaceToWatch(dryRun = true); return }
                     i.getStringExtra("face_file")?.let { vm.sendFaceFileToWatch(it); return }
                     val ch =runCatching { java.util.UUID.fromString(i.getStringExtra("char")) }.getOrNull() ?: return
+                    if (i.getBooleanExtra("read", false)) { vm.ble.read(ch); return }
                     val bytes = i.getStringExtra("hex")?.hexToBytesOrNull()
                         ?: i.getStringExtra("text")?.let { (it + "\u0000").toByteArray() }
                         ?: return
@@ -135,7 +151,8 @@ class MainActivity : ComponentActivity() {
                         NavigationBar {
                             NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Filled.Favorite, null) }, label = { Text("Health") })
                             NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Filled.Palette, null) }, label = { Text("Watch face") })
-                            NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Filled.Watch, null) }, label = { Text("Device") })
+                            NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Filled.Edit, null) }, label = { Text("Studio") })
+                            NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Filled.Watch, null) }, label = { Text("Device") })
                         }
                     },
                 ) { padding ->
@@ -148,6 +165,7 @@ class MainActivity : ComponentActivity() {
                             onRequestHealthAccess = ::requestHealthAccess,
                         )
                         1 -> WatchFaceScreen(vm = vm, modifier = m)
+                        2 -> com.corewatch.companion.ui.StudioScreen(vm = vm, modifier = m)
                         else -> DeviceScreen(
                             vm = vm,
                             modifier = m,

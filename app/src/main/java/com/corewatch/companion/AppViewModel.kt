@@ -314,7 +314,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Starts from a template, scaled to the current screen size (templates are drawn for 240 px wide). */
-    fun resetFace(template: WatchFace = DefaultFaces.classic()) {
+    fun resetFace(template: WatchFace = DefaultFaces.first()) {
         val f = _face.value
         val k = f.widthPx.toFloat() / template.widthPx
         loadFace(
@@ -399,7 +399,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun sendFaceToWatch() {
+    /** [dryRun] (debug): build the file and save it as face_last.bin without sending it. */
+    fun sendFaceToWatch(dryRun: Boolean = false) {
         val protocol = ble.protocol
         val screen = protocol.screen
         when {
@@ -429,6 +430,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching {
                     getApplication<Application>().getExternalFilesDir(null)?.let { java.io.File(it, "face_last.bin").writeBytes(result.file) }
                 }
+                if (dryRun) {
+                    faceUploadProgress.value = null
+                    _messages.tryEmit("Face built (${result.file.size} bytes), not sent")
+                    return@launch
+                }
                 runCatching { protocol.uploadWatchFace(result.file) }.onFailure {
                     faceUploadProgress.value = null
                     _messages.tryEmit("Couldn't send the face: ${it.message}")
@@ -437,6 +443,59 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val note = if (result.frozen.isEmpty()) "" else
                     " Time, weekday and date stay live; ${result.frozen.joinToString()} will show today's value."
                 _messages.tryEmit("Sending watch face…$note")
+            }
+        }
+    }
+
+    // ---- Market faces (ready-made faces the watch accepts) ----
+
+    private val marketStore = com.corewatch.companion.face.MarketFaces(app)
+    val marketFaces = MutableStateFlow<List<com.corewatch.companion.face.MarketFaces.Face>>(emptyList())
+
+    fun refreshMarketFaces() {
+        viewModelScope.launch {
+            marketFaces.value = withContext(Dispatchers.IO) { marketStore.list() }
+        }
+    }
+
+    fun importMarketFaces(uris: List<android.net.Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val results = withContext(Dispatchers.IO) { uris.map { u -> runCatching { marketStore.import(u) } } }
+            val ok = results.mapNotNull { it.getOrNull() }
+            val bad = results.mapNotNull { it.exceptionOrNull()?.message }
+            _messages.tryEmit(
+                when {
+                    bad.isEmpty() -> "Added ${ok.joinToString()}"
+                    ok.isEmpty() -> "Not added: ${bad.first()}"
+                    else -> "Added ${ok.size}, ${bad.size} not added: ${bad.first()}"
+                },
+            )
+            refreshMarketFaces()
+        }
+    }
+
+    fun deleteMarketFace(face: com.corewatch.companion.face.MarketFaces.Face) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { marketStore.delete(face) }
+            refreshMarketFaces()
+        }
+    }
+
+    fun installMarketFace(face: com.corewatch.companion.face.MarketFaces.Face) {
+        when {
+            faceUploadProgress.value != null -> { _messages.tryEmit("Already sending a face"); return }
+            ble.state.value != ConnState.CONNECTED -> { _messages.tryEmit("Connect the watch first"); return }
+        }
+        viewModelScope.launch {
+            val bytes = withContext(Dispatchers.IO) { runCatching { face.file.readBytes() }.getOrNull() }
+                ?: run { _messages.tryEmit("Couldn't read ${face.name}"); return@launch }
+            faceUploadProgress.value = 0
+            runCatching { ble.protocol.uploadWatchFace(bytes) }.onSuccess {
+                _messages.tryEmit("Installing ${face.name}… the watch restarts when it's done")
+            }.onFailure {
+                faceUploadProgress.value = null
+                _messages.tryEmit("Couldn't send the face: ${it.message}")
             }
         }
     }

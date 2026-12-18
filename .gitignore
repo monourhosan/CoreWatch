@@ -17,3 +17,7 @@ btsnoop*.log
 bugreport*.zip
 
 __pycache__/
+
+# Key-bearing / experimental scripts, local only
+tools/face/hash*.py
+tools/face/verify_dfu.py

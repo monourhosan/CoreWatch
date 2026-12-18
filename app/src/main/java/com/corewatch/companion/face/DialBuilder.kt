@@ -20,7 +20,10 @@ import kotlin.math.ceil
  */
 object DialBuilder {
 
-    /** [chip] from the watch's hardware info: 2 = Realtek (album face), anything else = classic Fission face. */
+    /**
+     * [chip] from the watch's hardware info: 0 = Realtek Bee (market-style UI_v2.1 face, installed by DFU),
+     * 2 = Realtek RTL8773 (album face), anything else = classic Fission face.
+     */
     class Result(val file: ByteArray, val frozen: List<String>)
 
     private sealed interface Segment {
@@ -34,6 +37,9 @@ object DialBuilder {
 
     fun build(face: WatchFace, data: FaceData, backgroundImage: Bitmap?, width: Int, height: Int, previewW: Int, previewH: Int, chip: Int): Result {
         val realtek = chip == 2
+        // UI_v2.1 has no colon element (a colon never changes, so it goes into the background) and opaque glyphs.
+        val ui = chip == 0
+        val weekTexts = if (ui) uiWeekNames() else weekNames()
         val scale = width.toFloat() / face.widthPx
         val outline = WatchFaceRenderer.outline(face, width.toFloat(), height.toFloat())
 
@@ -76,7 +82,7 @@ object DialBuilder {
             }
             if (last < el.text.length) segments += Segment.Text(el.text.substring(last))
 
-            val weekW = ceil(cellWidth(paint, weekNames())).toInt().coerceAtLeast(1)
+            val weekW = ceil(cellWidth(paint, weekTexts)).toInt().coerceAtLeast(1)
             fun widthOf(s: Segment): Float = when (s) {
                 is Segment.Text -> paint.measureText(WatchFaceRenderer.resolve(s.text, data))
                 is Segment.Live -> when (s.field) {
@@ -100,11 +106,13 @@ object DialBuilder {
             segments.forEachIndexed { i, s ->
                 when (s) {
                     is Segment.Text -> canvas.drawText(WatchFaceRenderer.resolve(s.text, data), x, baseline, paint)
-                    is Segment.Live -> {
+                    is Segment.Live -> if (ui && s.field == Field.COLON) {
+                        canvas.drawText(":", x, baseline, paint)
+                    } else {
                         val (texts, w) = when (s.field) {
                             Field.HOUR, Field.MINUTE, Field.DAY -> digits to digitW
                             Field.COLON -> listOf(":") to colonW
-                            Field.WEEK -> weekNames() to weekW
+                            Field.WEEK -> weekTexts to weekW
                         }
                         val images = texts.map { glyph(it, paint, w, cellH, -fm.ascent) }
                         placed[s.field] = FissionDial.Placed(x.toInt().coerceAtLeast(0), top, images, el.color.toInt())
@@ -119,7 +127,9 @@ object DialBuilder {
         WatchFaceRenderer.draw(Canvas(full), width.toFloat(), height.toFloat(), face, data, backgroundImage)
         val preview = Bitmap.createScaledBitmap(full, previewW, previewH, true)
 
-        val file = if (realtek) {
+        val file = if (ui) {
+            UiDial.build(width, height, preview, bg, uiElements(placed, bg))
+        } else if (realtek) {
             RtkDial.build(width, height, preview, bg, realtekGroups(placed))
         } else {
             FissionDial.build(width, height, preview, bg, placed)
@@ -133,6 +143,51 @@ object DialBuilder {
         if (hour != null && colon != null) add(RtkDial.GlyphGroup(RtkDial.FUNC_TIME, hour.x, hour.y, hour.images + colon.images))
         p[Field.WEEK]?.let { add(RtkDial.GlyphGroup(RtkDial.FUNC_WEEK, it.x, it.y, it.images)) }
         p[Field.DAY]?.let { add(RtkDial.GlyphGroup(RtkDial.FUNC_DAY, it.x, it.y, it.images)) }
+    }
+
+    /**
+     * UI_v2.1 elements. The watch draws glyphs as solid rectangles, so each glyph is painted onto the average
+     * colour of the background under its element, and the element is kept fully on the screen.
+     */
+    private fun uiElements(p: Map<Field, FissionDial.Placed>, bg: Bitmap): List<UiDial.Element> = buildList {
+        val shows = mapOf(Field.HOUR to UiDial.SHOW_HOUR, Field.MINUTE to UiDial.SHOW_MINUTE, Field.WEEK to UiDial.SHOW_WEEKDAY, Field.DAY to UiDial.SHOW_DAY)
+        for ((field, show) in shows) {
+            val pl = p[field] ?: continue
+            val g = pl.images.first()
+            val count = if (field == Field.WEEK) 1 else 2
+            val w = minOf(g.width, bg.width / count)
+            val h = minOf(g.height, bg.height)
+            val x = pl.x.coerceIn(0, bg.width - w * count)
+            val y = pl.y.coerceIn(0, bg.height - h)
+            val fill = averageColor(bg, x, y, w * count, h)
+            val images = pl.images.map { src ->
+                val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val c = Canvas(out)
+                c.drawColor(fill)
+                c.drawBitmap(src, 0f, 0f, null)
+                out
+            }
+            add(UiDial.Element(show, x, y, images))
+        }
+    }
+
+    private fun averageColor(bmp: Bitmap, x: Int, y: Int, w: Int, h: Int): Int {
+        val px = IntArray(w * h)
+        bmp.getPixels(px, 0, w, x, y, w, h)
+        var r = 0L; var g = 0L; var b = 0L
+        for (c in px) {
+            val a = c ushr 24
+            r += ((c shr 16) and 0xFF) * a / 255; g += ((c shr 8) and 0xFF) * a / 255; b += (c and 0xFF) * a / 255
+        }
+        val n = px.size.coerceAtLeast(1)
+        return android.graphics.Color.rgb((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
+    }
+
+    /** UI_v2.1 weekday images: Chinese names, then the phone's language, Sunday first. */
+    private fun uiWeekNames(): List<String> {
+        val days = listOf(DayOfWeek.SUNDAY) + DayOfWeek.entries.filter { it != DayOfWeek.SUNDAY }
+        val chinese = listOf("周日", "周一", "周二", "周三", "周四", "周五", "周六")
+        return chinese + days.map { it.getDisplayName(TextStyle.SHORT, Locale.getDefault()) }
     }
 
     private val digits = (0..9).map { it.toString() }

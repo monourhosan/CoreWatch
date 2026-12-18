@@ -1,4 +1,6 @@
-﻿plugins {
+﻿import java.util.Properties
+
+plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -15,6 +17,11 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
+        // The watch maker's DFU key is not stored in the repo: put `dfu.key=<64 hex chars>` in local.properties.
+        val props = Properties().apply {
+            rootProject.file("local.properties").takeIf { it.exists() }?.reader()?.use { load(it) }
+        }
+        buildConfigField("String", "DFU_KEY", "\"${props.getProperty("dfu.key", "")}\"")
     }
 
     buildTypes {
@@ -33,6 +40,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
