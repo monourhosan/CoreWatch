@@ -134,6 +134,8 @@ fun DashboardScreen(
             restingHr = latest(ReadingType.RESTING_HEART_RATE),
         )
 
+        WorkoutsCard(readings.filter { it.type == ReadingType.EXERCISE })
+
         // ---- Metric tiles ----
         val bp = latest(ReadingType.BLOOD_PRESSURE)
         val sleep = readings.lastOrNull { it.type == ReadingType.SLEEP && !it.isNap }

@@ -13,6 +13,23 @@ enum class ReadingType(val label: String, val unit: String) {
     CALORIES("Active calories", "kcal"),
     DISTANCE("Distance", "m"),
     RESTING_HEART_RATE("Resting heart rate", "bpm"),
+    /** A workout the watch recorded. [Reading.value] is the duration in minutes, [Reading.workout] the details. */
+    EXERCISE("Workout", "min"),
+}
+
+/** The totals the watch keeps for one workout (exercise report 0x0115). */
+@Serializable
+data class Workout(
+    /** The watch's sport code, see [Sports]. */
+    val sportType: Int,
+    val steps: Int,
+    val kcal: Int,
+    val meters: Int,
+    val avgHr: Int,
+    val maxHr: Int,
+    val minHr: Int,
+) {
+    val name: String get() = Sports.name(sportType)
 }
 
 /** Sleep stages as the watch reports them (watch values 0 awake, 1 light, 2 deep, 3 REM, 4 nap). */
@@ -50,6 +67,7 @@ data class Reading(
     val endTime: Long? = null,
     val synced: Boolean = false,
     val segments: List<SleepSegment>? = null,
+    val workout: Workout? = null,
 ) {
     val isNap: Boolean get() = type == ReadingType.SLEEP && value2 == 1.0
 

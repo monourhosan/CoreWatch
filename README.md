@@ -221,6 +221,46 @@ The live reply was:
 
 Strings: [24:32] hardware version "B-V1.00", [32:40] firmware "V0.05", [48:72] name "XINJI-C1", ui [138:146] "4150-01".
 
+### Workouts 0x0115 and days report 0x0110 (decoded 18 Dec, verified on this watch)
+
+Both are requested in every sync (`requestSync`): workouts for the last 30 days, the days report for the sync range.
+
+**Exercise report 0x0115**: 256 bytes per workout, little-endian. `[8:12]` begin, `[12:16]` end (also at `[0:4]`), `[16:20]` seconds (= end − begin, verified),
+`[20:24]` steps, `[24:28]` kcal, `[28:32]` metres, `[36]` sport code, `[37]` max HR, `[38]` min HR, `[39]` average HR.
+20 more `(time, value)` pairs at `[44 + 8i]` and floats (speeds) at `[204…]` are not decoded. They become `ReadingType.EXERCISE` readings
+(id `ex-<begin>`, `Reading.workout`), shown in the **Workouts** card (`ui/WorkoutsCard.kt`) and written to Health Connect as
+`ExerciseSessionRecord` (**new permission `WRITE_EXERCISE`: the user has to tap "Review access" once**). Steps, distance and
+kcal are not written again: they already go in as day data, and Health Connect links the heart-rate samples inside a session by itself.
+Sport codes are OnWear's `FissionEnum.SPORT_*` (`data/Sports.kt`, mapped to Health Connect types in `HealthConnectManager.exerciseType`).
+This watch records type 11 = outdoor walking, probably auto-detected. A session of exactly 300.0 min is
+most likely a workout left running that the watch capped.
+
+**Days report 0x0110**: 60 bytes per day: `[0:4]` stamp, `[8:12]` steps, `[12:16]` kcal, `[16:20]` metres, `[20]` avg HR, `[21]` max HR, `[22]` min HR,
+`[23]` avg SpO2 (always 0 here), `[24:26]` sport min, `[26:28]` intense min, `[28:30]` deep sleep min, `[30:32]` light sleep min, `[32]` systolic,
+`[33]` diastolic, `[34:36]` eye time, `[36]` max stress, `[37]` stress level. **The stamp is just after midnight and the record is the day that
+just ended**, so the day is the date 12 h before the stamp. Today's row doesn't exist until midnight. Checked against the record commands:
+steps equal the 0x0181 day totals on all 5 days, and deep/light sleep equals the 0x0113 night on 4 of 5 nights (the fifth
+was lower in the report; sleep stays sourced from 0x0113). It is only logged (`Day …` lines, tag `CoreWatchBle`), not stored.
+
+### Extra record probe (18 Dec, verified on this watch)
+
+Debug broadcast `adb shell am broadcast -a com.corewatch.DEBUG_WRITE --ez probe true` (needs the watch connected and
+bound) sends 13 read-only requests (`FissionProtocol.probe()`) and logs each reply as hex in logcat tag `CoreWatchBle`
+(takes about 5 s). Findings on fw 4150:
+
+| Cmd | Result |
+|---|---|
+| 0187 stress, 0188 air pressure, 0189 blood components, 018A blood glucose, 0252 system function switch, 0104 sport list | **Not supported.** The reply header is `0x6xxx` (e.g. `6187`) with length 0, not `0x8xxx`. (This reading of `0x6xxx` is an inference, but it was the same for every command the SDK lists that this firmware lacks.) |
+| 0110 days report, 0115 exercise report | **Decoded**, see the section above. 0114 exercise list (20-byte records: end, begin, begin, end, sport code) only repeats 0115. |
+| 0111 hours report (8736 B) | Reply with data, not decoded. By OnWear's bean it is steps, kcal and distance only (adds nothing). |
+| 0204 HRlev algo, 0207 HR check para (`0000A0050A000100`), 020B HR warn para (`000000000001071C1A0C120006000000`) | Reply with settings data, not decoded. These are the heart-rate measuring interval and alert thresholds, which the app could read and later set (0307 / 030B style set commands, unverified). |
+| 0112 sleep report | Reply header `8112`, no data. |
+
+So this watch has no stress, barometer or glucose records, and the SDK has no body temperature, HRV or ECG record at
+all. Done since: exercise sessions and the daily report. Still open: per-workout detail (0184 exercise detail, GPS 02xx,
+the speed floats in 0115), and reading and tuning the HR interval and alert settings (0204, 0207, 020B, set commands unverified).
+The probe now covers only 0110, 0114, 0115, 0207, 020B and 0204; the other commands in the table above were checked once and are gone from it.
+
 ### Face upload: how OnWear chooses the format
 
 OnWear's `FissionSdk.startCreateDial` decides:

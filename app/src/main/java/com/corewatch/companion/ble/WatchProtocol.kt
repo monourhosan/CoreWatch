@@ -42,6 +42,9 @@ interface WatchProtocol {
     /** Ask the watch for fresh data. */
     fun requestSync() {}
 
+    /** Research only: asks the watch for record types the app does not decode yet and logs the raw replies. Read-only. */
+    fun probe() {}
+
     val supportsWatchFaceUpload: Boolean get() = false
 
     /** Screen details reported by the watch, once known. */

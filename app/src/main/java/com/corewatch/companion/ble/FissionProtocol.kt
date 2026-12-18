@@ -6,6 +6,7 @@ import com.corewatch.companion.data.Reading
 import com.corewatch.companion.data.ReadingType
 import com.corewatch.companion.data.SleepSegment
 import com.corewatch.companion.data.SleepStage
+import com.corewatch.companion.data.Workout
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
@@ -154,11 +155,37 @@ class FissionProtocol(
         enqueue(BigRequest(CMD_STEPS_RECORD, from, now))
         enqueue(BigRequest(CMD_SPO2_RECORD, from, now))
         enqueue(BigRequest(CMD_BLOOD_PRESSURE_RECORD, from, now))
+        // Workouts: the last 30 days (a workout is only a few hundred bytes), plus the day totals as a cross-check.
+        enqueue(BigRequest(CMD_EXERCISE_REPORT, LocalDate.now().minusDays(30).atStartOfDay(ZoneId.systemDefault()).toEpochSecond(), now))
+        enqueue(BigRequest(CMD_DAYS_REPORT, from, now))
         // Sleep: always the last week, so each night's record (which the watch can still revise in the morning) is refreshed.
         val sleepFrom = LocalDate.now().minusDays(7).atStartOfDay(ZoneId.systemDefault()).toEpochSecond() - 12 * 3600
         enqueue(BigRequest(CMD_SLEEP_RECORD, sleepFrom, now))
         // The most recent night, which the watch may not have filed in its history yet.
         enqueue(BigRequest(CMD_CUR_SLEEP_RECORD, null, null))
+    }
+
+    /**
+     * Read-only probe (debug broadcast `probe`). Sends only "get" requests for record and setting types that
+     * OnWear's SDK knows (BigDataCmdID) but this app does not decode, and logs each reply as hex.
+     * A type the firmware does not have shows as "No reply" (8 s timeout) or "no data". Nothing is written.
+     */
+    override fun probe() {
+        if (!connected || !bound || upload != null || dfuFile != null) {
+            link.log("Probe: not connected or busy")
+            return
+        }
+        val now = System.currentTimeMillis() / 1000
+        val from = LocalDate.now().minusDays(30).atStartOfDay(ZoneId.systemDefault()).toEpochSecond()
+        link.log("Probe: start (read-only, ${PROBE_RANGED.size + PROBE_PLAIN.size} requests)")
+        PROBE_RANGED.forEach { enqueue(BigRequest(it, from, now)) }
+        PROBE_PLAIN.forEach { enqueue(BigRequest(it, null, null)) }
+    }
+
+    private fun hexPreview(c: ByteArray, max: Int = 512): String {
+        val n = minOf(c.size, max)
+        val s = (0 until n).joinToString("") { "%02X".format(c[it]) }
+        return if (c.size > n) "$s…" else s
     }
 
     private var lastSyncStart = 0L
@@ -591,10 +618,51 @@ class FissionProtocol(
                     }
                 }
             }
+            // Exercise report, 256 bytes per workout (OnWear parseExerciseReport). Little-endian:
+            //   [0:4] end  [8:12] begin  [12:16] end  [16:20] seconds  [20:24] steps  [24:28] kcal  [28:32] metres
+            //   [36] sport code  [37] max HR  [38] min HR  [39] average HR. Verified: seconds = end - begin.
+            CMD_EXERCISE_REPORT or 0x8000 -> forBlocks(c, 256) { o ->
+                val begin = le(c, o + 8, 4)
+                val end = le(c, o + 12, 4)
+                if (begin > MIN_EPOCH && end > begin && end - begin < 24 * 3600) {
+                    readings += Reading(
+                        id = "ex-$begin", type = ReadingType.EXERCISE, time = begin * 1000, endTime = end * 1000,
+                        value = (end - begin) / 60.0,
+                        workout = Workout(
+                            sportType = c[o + 36].toInt() and 0xFF,
+                            steps = le(c, o + 20, 4).toInt(),
+                            kcal = le(c, o + 24, 4).toInt(),
+                            meters = le(c, o + 28, 4).toInt(),
+                            maxHr = c[o + 37].toInt() and 0xFF,
+                            minHr = c[o + 38].toInt() and 0xFF,
+                            avgHr = c[o + 39].toInt() and 0xFF,
+                        ),
+                    )
+                }
+            }
+            // Days report, 60 bytes per day (OnWear parseDaysReport). Little-endian:
+            //   [0:4] time  [8:12] steps  [12:16] kcal  [16:20] metres  [20] avg HR  [21] max HR  [22] min HR  [23] avg SpO2
+            //   [24:26] sport min  [26:28] intense min  [28:30] deep sleep min  [30:32] light sleep min
+            //   [32] systolic  [33] diastolic  [34:36] eye time  [36] max stress  [37] stress level.
+            // The record is stamped just after midnight and holds the day that just ended (verified 18 Dec: its steps
+            // equal the 0x0181 totals of the previous day on all 5 days, 4 of 5 nights equal 0x0113 deep/light exactly),
+            // so the day is the date 12 h before the stamp.
+            // Only logged: it repeats what the record commands already give, so it serves as a cross-check.
+            CMD_DAYS_REPORT or 0x8000 -> forBlocks(c, 60) { o ->
+                val t = le(c, o, 4)
+                if (t > MIN_EPOCH) link.log(
+                    "Day %s: %d steps, %d kcal, %d m, HR avg/max/min %d/%d/%d, SpO2 %d, BP %d/%d, sleep deep %d light %d min, sport %d min".format(
+                        dayOf(t - 12 * 3600), le(c, o + 8, 4), le(c, o + 12, 4), le(c, o + 16, 4),
+                        c[o + 20].toInt() and 0xFF, c[o + 21].toInt() and 0xFF, c[o + 22].toInt() and 0xFF, c[o + 23].toInt() and 0xFF,
+                        c[o + 32].toInt() and 0xFF, c[o + 33].toInt() and 0xFF,
+                        le(c, o + 28, 2), le(c, o + 30, 2), le(c, o + 24, 2),
+                    )
+                )
+            }
             CMD_SLEEP_RECORD or 0x8000 -> readings += decodeSleep(c)
             // Same layout as one history record (OnWear: parseCurSleepRecord); its version byte says 224 or 824.
             CMD_CUR_SLEEP_RECORD or 0x8000 -> if (c.size >= 24) readings += decodeSleep(c)
-            else -> link.log("Reply %04X: %d bytes (not decoded)".format(cmd, c.size))
+            else -> link.log("Reply %04X: %d bytes (not decoded) %s".format(cmd, c.size, hexPreview(c)))
         }
         if (readings.isNotEmpty()) {
             link.log("Reply %04X: %d readings".format(cmd, readings.size))
@@ -756,12 +824,20 @@ class FissionProtocol(
         const val CMD_DIAL_BLOCK_PLAIN = 0x03F0
         private const val DIAL_BLOCK = 2048
         const val CMD_DAYS_REPORT = 0x0110
+        const val CMD_EXERCISE_REPORT = 0x0115
+        private const val MIN_EPOCH = 1_500_000_000L
         const val CMD_SLEEP_RECORD = 0x0113
         const val CMD_CUR_SLEEP_RECORD = 0x0117
         const val CMD_HEART_RATE_RECORD = 0x0180
         const val CMD_STEPS_RECORD = 0x0181
         const val CMD_SPO2_RECORD = 0x0182
         const val CMD_BLOOD_PRESSURE_RECORD = 0x0183
+
+        // Probe targets (names from OnWear's BigDataCmdID). All are "get" commands.
+        /** Need a time range: stress 0187, air pressure 0188, blood components 0189, blood glucose 018A, hours report 0111, days report 0110, exercise list 0114. */
+        private val PROBE_RANGED = intArrayOf(0x0110, 0x0114, 0x0115)
+        /** Settings and info: system function switch 0252 (which features the firmware has), HR check 0207, HR warn 020B, HRlev algo 0204, sport list 0104, sleep report 0112. */
+        private val PROBE_PLAIN = intArrayOf(0x0207, 0x020B, 0x0204)
 
         /** 20-byte big-data header announcing [length] payload bytes, with 8 command-specific bytes at [10..18]. */
         fun frameHeader(cmd: Int, length: Int, param: ByteArray): ByteArray {

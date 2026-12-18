@@ -34,7 +34,7 @@ class ReadingRepository(context: Context) {
             current.forEach { byId[it.id] = it }
             for (r in items) {
                 val old = byId[r.id]
-                if (old == null || old.value != r.value || old.value2 != r.value2 || old.endTime != r.endTime || old.segments != r.segments) byId[r.id] = r
+                if (old == null || old.value != r.value || old.value2 != r.value2 || old.endTime != r.endTime || old.segments != r.segments || old.workout != r.workout) byId[r.id] = r
             }
             byId.values.sortedBy { it.time }.takeLast(MAX_READINGS)
         }

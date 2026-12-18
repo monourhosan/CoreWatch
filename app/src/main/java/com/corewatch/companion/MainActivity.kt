@@ -101,6 +101,7 @@ class MainActivity : ComponentActivity() {
             val receiver = object : android.content.BroadcastReceiver() {
                 override fun onReceive(c: android.content.Context, i: Intent) {
                     if (i.getBooleanExtra("health_sync", false)) { vm.syncHealth(); return }
+                    if (i.getBooleanExtra("probe", false)) { vm.ble.protocol.probe(); return }
                     if (i.getBooleanExtra("face_upload", false)) { vm.sendFaceToWatch(); return }
                     if (i.getBooleanExtra("export_designs", false)) {
                         // Renders the 10 Studio designs at 240x280 (x3) into files/designs/ for adb pull.

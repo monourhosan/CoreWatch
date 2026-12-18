@@ -10,6 +10,7 @@ import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.BloodPressureRecord
 import androidx.health.connect.client.records.DistanceRecord
+import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.OxygenSaturationRecord
 import androidx.health.connect.client.records.Record
@@ -53,6 +54,7 @@ class HealthConnectManager(private val context: Context) {
         HealthPermission.getWritePermission(ActiveCaloriesBurnedRecord::class),
         HealthPermission.getWritePermission(DistanceRecord::class),
         HealthPermission.getWritePermission(RestingHeartRateRecord::class),
+        HealthPermission.getWritePermission(ExerciseSessionRecord::class),
     )
 
     fun permissionContract(): ActivityResultContract<Set<String>, Set<String>> =
@@ -144,6 +146,14 @@ class HealthConnectManager(private val context: Context) {
                     time = t, zoneOffset = offset(t), beatsPerMinute = r.value.toLong().coerceIn(1, 300),
                     metadata = meta(r.id, System.currentTimeMillis()),
                 )
+                // Steps, distance and calories are already written as day data; Health Connect links the
+                // heart-rate samples that fall inside the session on its own.
+                ReadingType.EXERCISE -> ExerciseSessionRecord(
+                    startTime = t, startZoneOffset = offset(t), endTime = end, endZoneOffset = offset(end),
+                    exerciseType = exerciseType(r.workout?.sportType),
+                    title = r.workout?.name ?: "Workout",
+                    metadata = meta(r.id, System.currentTimeMillis()),
+                )
                 ReadingType.CALORIES -> ActiveCaloriesBurnedRecord(
                     startTime = t, startZoneOffset = offset(t), endTime = end, endZoneOffset = offset(end),
                     energy = Energy.kilocalories(r.value.coerceAtLeast(0.0)), metadata = meta(r.id, r.endTime ?: r.time),
@@ -172,6 +182,37 @@ class HealthConnectManager(private val context: Context) {
         ReadingType.CALORIES -> HealthPermission.getWritePermission(ActiveCaloriesBurnedRecord::class)
         ReadingType.DISTANCE -> HealthPermission.getWritePermission(DistanceRecord::class)
         ReadingType.RESTING_HEART_RATE -> HealthPermission.getWritePermission(RestingHeartRateRecord::class)
+        ReadingType.EXERCISE -> HealthPermission.getWritePermission(ExerciseSessionRecord::class)
+    }
+
+    /** The watch's sport code (data/Sports.kt) as a Health Connect exercise type; anything unmapped is "other workout". */
+    private fun exerciseType(code: Int?): Int = when (code) {
+        0, 11, 12, 30, 31, 38 -> ExerciseSessionRecord.EXERCISE_TYPE_WALKING
+        1, 8, 10, 29, 39, 125 -> ExerciseSessionRecord.EXERCISE_TYPE_RUNNING
+        9, 106 -> ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL
+        2, 46 -> ExerciseSessionRecord.EXERCISE_TYPE_HIKING
+        3, 13 -> ExerciseSessionRecord.EXERCISE_TYPE_BIKING
+        14, 35, 133 -> ExerciseSessionRecord.EXERCISE_TYPE_BIKING_STATIONARY
+        5, 145, 146 -> ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_POOL
+        144 -> ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_OPEN_WATER
+        4 -> ExerciseSessionRecord.EXERCISE_TYPE_SOCCER
+        6 -> ExerciseSessionRecord.EXERCISE_TYPE_BASKETBALL
+        17, 36 -> ExerciseSessionRecord.EXERCISE_TYPE_BADMINTON
+        18 -> ExerciseSessionRecord.EXERCISE_TYPE_VOLLEYBALL
+        19 -> ExerciseSessionRecord.EXERCISE_TYPE_TABLE_TENNIS
+        20 -> ExerciseSessionRecord.EXERCISE_TYPE_ELLIPTICAL
+        21 -> ExerciseSessionRecord.EXERCISE_TYPE_ROWING_MACHINE
+        22 -> ExerciseSessionRecord.EXERCISE_TYPE_YOGA
+        23 -> ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING
+        24 -> ExerciseSessionRecord.EXERCISE_TYPE_CRICKET
+        27, 48, 61, 62 -> ExerciseSessionRecord.EXERCISE_TYPE_DANCING
+        37 -> ExerciseSessionRecord.EXERCISE_TYPE_BOXING
+        47 -> ExerciseSessionRecord.EXERCISE_TYPE_TENNIS
+        54 -> ExerciseSessionRecord.EXERCISE_TYPE_PILATES
+        81 -> ExerciseSessionRecord.EXERCISE_TYPE_GOLF
+        104 -> ExerciseSessionRecord.EXERCISE_TYPE_HIGH_INTENSITY_INTERVAL_TRAINING
+        120 -> ExerciseSessionRecord.EXERCISE_TYPE_ROCK_CLIMBING
+        else -> ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT
     }
 
     private fun stageType(s: com.corewatch.companion.data.SleepStage): Int = when (s) {
