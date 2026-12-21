@@ -142,6 +142,7 @@ def fixed(x, y, im):
 class Hand:
     def __init__(self, im, pivot_y):
         self.im, self.pivot_y = im, pivot_y
+        self.cx, self.cy = CX, CY   # rotation centre on screen (+20/+22 in the table)
 
 
 def make_hand(length, tail, width, color, dial, shape='bar', tip=None, hub=0, hub_color=None, ss=4):
@@ -181,7 +182,8 @@ def make_hand(length, tail, width, color, dial, shape='bar', tip=None, hub=0, hu
     return Hand(out, length + 1)
 
 
-def hand(show, h):
+def hand(show, h, cx=CX, cy=CY):
+    h.cx, h.cy = cx, cy
     return El(show, 0, 0, Glyphs([h.im]), icon=3, mode=6, hand=h)
 
 
@@ -227,7 +229,7 @@ def render(bg, elements, s=SAMPLE, english=True):
             canvas = Image.new('RGB', (W * 2, H * 2), (0, 0, 0))
             canvas.paste(h.im, (W - hw // 2, H - h.pivot_y))
             rot = canvas.rotate(-ang, center=(W, H), resample=Image.NEAREST)
-            rot = rot.crop((W - CX, H - CY, W - CX + W, H - CY + H))
+            rot = rot.crop((W - h.cx, H - h.cy, W - h.cx + W, H - h.cy + H))
             mask = rot.convert('L').point(lambda v: 255 if v > 0 else 0)
             im.paste(rot, (0, 0), mask)
     return im
@@ -306,7 +308,7 @@ def build(bg, elements, path, when=None):
         t[o + 18] = 1
         t[o + 19] = comp
         if hd is not None:
-            struct.pack_into('<HHHHH', t, o + 20, CX, CY, w, h, hd.pivot_y)
+            struct.pack_into('<HHHHH', t, o + 20, hd.cx, hd.cy, w, h, hd.pivot_y)
         t[o + 40] = align
         t[780 + 2 * i] = show
         t[781 + 2 * i] = mode

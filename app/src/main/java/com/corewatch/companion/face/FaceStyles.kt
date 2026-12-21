@@ -1,10 +1,9 @@
 package com.corewatch.companion.face
 
 /**
- * Style groups for the Watch face tab's filter chips. The watch only accepts the maker's signed faces
- * (see README, "Next steps" 1), so "styles" are groups of those ready-made faces, not editable designs.
- * The 18 collected faces are tagged by hand from their previews; an imported face with another name is
- * guessed from words in its name and always shows under "All".
+ * Style groups for the Watch face tab's filter chips: the 18 market faces and the app's own faces
+ * (tools/face/) are tagged by hand; an imported face with another name is guessed from words in its
+ * name and always shows under "All".
  */
 enum class FaceStyle(val label: String) {
     ALL("All"),
@@ -13,6 +12,7 @@ enum class FaceStyle(val label: String) {
     ACTIVITY("Activity & health"),
     MINIMAL("Minimal"),
     NEON("Neon"),
+    SMART("Smart"),
 }
 
 object FaceStyles {
@@ -67,6 +67,23 @@ object FaceStyles {
         "Multicolor" to setOf(FaceStyle.NEON, FaceStyle.ANALOG),
         "Hybrid" to setOf(FaceStyle.NEON, FaceStyle.ANALOG, FaceStyle.ACTIVITY),
         "Glow Orbit" to setOf(FaceStyle.NEON, FaceStyle.ANALOG),
+        // Smartwatch-style layouts, each in two colour/font themes (tools/face/designs3.py).
+        "Modular Pro" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
+        "Modular Amber" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
+        "Rings Analog" to setOf(FaceStyle.SMART, FaceStyle.ANALOG, FaceStyle.ACTIVITY),
+        "Rings Violet" to setOf(FaceStyle.SMART, FaceStyle.ANALOG, FaceStyle.ACTIVITY),
+        "Lunar Ring" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS),
+        "Lunar Gold" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS),
+        "Tall Numerals" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.MINIMAL),
+        "Tall Ice" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.MINIMAL),
+        "Compass Duo" to setOf(FaceStyle.SMART, FaceStyle.ANALOG, FaceStyle.ACTIVITY),
+        "Duo Teal" to setOf(FaceStyle.SMART, FaceStyle.ANALOG, FaceStyle.ACTIVITY),
+        "Field Instrument" to setOf(FaceStyle.SMART, FaceStyle.ANALOG, FaceStyle.ACTIVITY),
+        "Field Night" to setOf(FaceStyle.SMART, FaceStyle.ANALOG, FaceStyle.ACTIVITY),
+        "World Ring" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS),
+        "World Bronze" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS),
+        "Health Graph" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
+        "Health Green" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
     )
 
     fun of(name: String): Set<FaceStyle> {

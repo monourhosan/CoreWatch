@@ -18,6 +18,18 @@ new chat. Start a new chat with: *"Read README.md in D:\All App\watch and contin
 
 ## Status (21 Dec 2026)
 
+**21 Dec (night): 16 "smartwatch-style" faces.** The user sent screenshots of another maker's watch faces and asked
+for the same layouts, plus each one again with a different dial colour and font. These are original designs in
+those styles, not copies of the other maker's art. `tools/face/designs3.py` has 8 layouts in 2 themes each: Modular Pro /
+Modular Amber, Rings Analog / Rings Violet, Lunar Ring / Lunar Gold, Tall Numerals / Tall Ice, Compass Duo / Duo Teal,
+Field Instrument / Field Night, World Ring / World Bronze, Health Graph / Health Green. Every field is live data
+the watch has (time, AM/PM, weekday, day, month, HR, steps, kcal, battery). Weather, compass heading, moon
+phase, world time and music can't be live on this watch, so the compass, the 24-hour ring and the graphs are fixed art.
+New chip **Smart**; `BUNDLE_VERSION` 3; the picker shows 64 faces (checked on the phone).
+- Compass Duo turns its hands around an off-centre point: element +20/+22 = (156, 92), not (120, 140). The watch
+  validated and installed it (`10 03 01`). Whether the hands really turn around (156, 92) on the screen still needs
+  the user to look. If they don't, move the dial to the centre (`Hand` cx/cy in `facelib.py`).
+
 **21 Dec (evening): 20 neon faces + 12-hour clock.** `tools/face/designs2.py` builds 20 faces on pure black in neon
 orange / pink / yellow / green / white, all with AM/PM: 10 digital (Neon Mono, Orange Stack, Pink Glow, Lime Dashboard,
 Segment, Big Hour, Cyber Grid, Minimal Line, Neon Rings, Pixel Neon) and 10 analog (Pure Minimal, Orange Sport, Pink
