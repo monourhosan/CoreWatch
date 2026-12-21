@@ -57,6 +57,9 @@ interface WatchProtocol {
     /** Makes the watch vibrate / ring so it can be found. */
     fun findWatch() {}
 
+    /** Switches the watch clock between 12-hour (AM/PM) and 24-hour time. */
+    fun setTimeFormat(twelveHour: Boolean) {}
+
     val supportsWorkoutControl: Boolean get() = false
 
     val supportsWatchFaceUpload: Boolean get() = false

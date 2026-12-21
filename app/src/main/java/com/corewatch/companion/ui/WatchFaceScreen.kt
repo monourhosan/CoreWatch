@@ -95,6 +95,11 @@ fun WatchFaceScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                     }
                 }
                 uploading?.let { LinearProgressIndicator(progress = { it / 100f }, modifier = Modifier.fillMaxWidth()) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Watch clock", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                    FilledTonalButton(onClick = { vm.setTimeFormat(true) }) { Text("12-hour AM/PM") }
+                    TextButton(onClick = { vm.setTimeFormat(false) }) { Text("24-hour") }
+                }
                 if (faces.isNotEmpty()) {
                     Row(
                         Modifier.horizontalScroll(rememberScrollState()),

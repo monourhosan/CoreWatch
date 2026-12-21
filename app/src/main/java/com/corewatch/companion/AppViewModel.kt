@@ -80,6 +80,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshWorkoutState() = ble.protocol.querySportState()
     fun findWatch() = ble.protocol.findWatch()
 
+    fun setTimeFormat(twelveHour: Boolean) {
+        ble.protocol.setTimeFormat(twelveHour)
+        _messages.tryEmit(if (twelveHour) "Watch set to 12-hour time (AM/PM)" else "Watch set to 24-hour time")
+    }
+
     private val _health = MutableStateFlow(HealthState(lastSync = prefs.lastSync, autoSync = prefs.autoSync))
     val healthState: StateFlow<HealthState> = _health.asStateFlow()
 

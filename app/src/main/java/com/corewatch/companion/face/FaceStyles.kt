@@ -9,9 +9,10 @@ package com.corewatch.companion.face
 enum class FaceStyle(val label: String) {
     ALL("All"),
     ANALOG("Analog"),
-    BIG_DIGITS("Big digits"),
+    BIG_DIGITS("Digital"),
     ACTIVITY("Activity & health"),
     MINIMAL("Minimal"),
+    NEON("Neon"),
 }
 
 object FaceStyles {
@@ -45,6 +46,27 @@ object FaceStyles {
         "Ocean Sport" to setOf(FaceStyle.ANALOG, FaceStyle.ACTIVITY),
         "Paper" to setOf(FaceStyle.MINIMAL, FaceStyle.BIG_DIGITS),
         "Pixel Arcade" to setOf(FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
+        // Neon on black, all with AM/PM (tools/face/designs2.py).
+        "Neon Mono" to setOf(FaceStyle.NEON, FaceStyle.BIG_DIGITS, FaceStyle.MINIMAL),
+        "Orange Stack" to setOf(FaceStyle.NEON, FaceStyle.BIG_DIGITS, FaceStyle.MINIMAL),
+        "Pink Glow" to setOf(FaceStyle.NEON, FaceStyle.BIG_DIGITS),
+        "Lime Dashboard" to setOf(FaceStyle.NEON, FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
+        "Segment" to setOf(FaceStyle.NEON, FaceStyle.BIG_DIGITS),
+        "Big Hour" to setOf(FaceStyle.NEON, FaceStyle.BIG_DIGITS, FaceStyle.MINIMAL),
+        "Cyber Grid" to setOf(FaceStyle.NEON, FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
+        "Minimal Line" to setOf(FaceStyle.NEON, FaceStyle.BIG_DIGITS, FaceStyle.MINIMAL),
+        "Neon Rings" to setOf(FaceStyle.NEON, FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
+        "Pixel Neon" to setOf(FaceStyle.NEON, FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
+        "Pure Minimal" to setOf(FaceStyle.NEON, FaceStyle.ANALOG, FaceStyle.MINIMAL),
+        "Orange Sport" to setOf(FaceStyle.NEON, FaceStyle.ANALOG, FaceStyle.ACTIVITY),
+        "Pink Elegance" to setOf(FaceStyle.NEON, FaceStyle.ANALOG, FaceStyle.MINIMAL),
+        "Green Radar" to setOf(FaceStyle.NEON, FaceStyle.ANALOG),
+        "Yellow Racing" to setOf(FaceStyle.NEON, FaceStyle.ANALOG, FaceStyle.ACTIVITY),
+        "Chrono White" to setOf(FaceStyle.NEON, FaceStyle.ANALOG, FaceStyle.ACTIVITY),
+        "Arc Minimal" to setOf(FaceStyle.NEON, FaceStyle.ANALOG, FaceStyle.MINIMAL),
+        "Multicolor" to setOf(FaceStyle.NEON, FaceStyle.ANALOG),
+        "Hybrid" to setOf(FaceStyle.NEON, FaceStyle.ANALOG, FaceStyle.ACTIVITY),
+        "Glow Orbit" to setOf(FaceStyle.NEON, FaceStyle.ANALOG),
     )
 
     fun of(name: String): Set<FaceStyle> {

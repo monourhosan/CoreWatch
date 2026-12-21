@@ -245,6 +245,12 @@ class FissionProtocol(
         handler.postDelayed({ link.send(alert, byteArrayOf(0)) }, 4_000)
     }
 
+    /** AT+SHM:12 / AT+SHM:24 (OnWear FissionSdkBleManage.setTimeFormat). Faces draw hours and AM/PM by this setting. */
+    override fun setTimeFormat(twelveHour: Boolean) {
+        if (!connected || !bound) { link.emit(WatchEvent.Notice("Watch not connected")); return }
+        at("AT+SHM:" + if (twelveHour) 12 else 24)
+    }
+
     private fun onAtReply(text: String) {
         val body = text.trimEnd('\u0000').trim()
         if (!body.startsWith("AT+")) return

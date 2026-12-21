@@ -46,8 +46,12 @@ class MarketFaces(private val context: Context) {
     private fun importBundled() {
         val marker = File(dir, ".bundled_v$BUNDLE_VERSION")
         if (marker.exists()) return
+        // Written by name, so a rebuilt face replaces the old copy instead of being added a second time.
         context.assets.list("faces").orEmpty().filter { it.endsWith(".bin") }.forEach { n ->
-            runCatching { add(context.assets.open("faces/$n").use { it.readBytes() }, n.removeSuffix(".bin")) }
+            runCatching {
+                val bytes = context.assets.open("faces/$n").use { it.readBytes() }
+                if (isMarketFace(bytes)) File(dir, n).writeBytes(bytes)
+            }
         }
         marker.createNewFile()
     }
@@ -83,7 +87,7 @@ class MarketFaces(private val context: Context) {
 
     companion object {
         private const val UI = 2560
-        private const val BUNDLE_VERSION = 1
+        private const val BUNDLE_VERSION = 2
 
         fun isMarketFace(b: ByteArray): Boolean =
             RealtekDfu.isDfuImage(b) && b.size > UI + 64 &&

@@ -93,11 +93,13 @@ object UiDial {
         }
         ui.write(head)
         images.forEach { ui.write(it) }
-        val footer = ByteArray(18)
+        val footer = ByteArray(16)
         "UI_v2.1".toByteArray(Charsets.US_ASCII).copyInto(footer, 0)
         putLe(footer, 12, timeSec, 4)
-        footer[16] = 0xFF.toByte(); footer[17] = 0xFF.toByte()
         ui.write(footer)
+        // FF padding to a multiple of 4 bytes, as in the market faces: the watch rejects a last DFU buffer whose
+        // length isn't word-aligned (0A status 07).
+        while ((UI_START + ui.size()) % 4 != 0) ui.write(0xFF)
         val uiBytes = ui.toByteArray()
 
         val total = UI_START + uiBytes.size

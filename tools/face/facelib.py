@@ -289,8 +289,11 @@ def build(bg, elements, path, when=None):
     at = hs
     for i, img in enumerate(images):
         struct.pack_into('<I', head, 64 + 4 * i, at); at += len(img)
-    footer = b'UI_v2.1\0' + struct.pack('<II', 0, when) + b'\xff\xff'
+    footer = b'UI_v2.1\0' + struct.pack('<II', 0, when)
     ui = bytes(head) + b''.join(images) + footer
+    # Like the market faces: FF after the footer so the file is a multiple of 4 bytes. The watch writes flash
+    # in words and rejects the last DFU buffer otherwise (status 07 on opcode 0A, seen 21 Dec).
+    ui += b'\xff' * ((-(2560 + len(ui))) % 4)
 
     t = bytearray(1024)
     struct.pack_into('<I', t, 0, when)

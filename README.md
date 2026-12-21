@@ -18,6 +18,25 @@ new chat. Start a new chat with: *"Read README.md in D:\All App\watch and contin
 
 ## Status (21 Dec 2026)
 
+**21 Dec (evening): 20 neon faces + 12-hour clock.** `tools/face/designs2.py` builds 20 faces on pure black in neon
+orange / pink / yellow / green / white, all with AM/PM: 10 digital (Neon Mono, Orange Stack, Pink Glow, Lime Dashboard,
+Segment, Big Hour, Cyber Grid, Minimal Line, Neon Rings, Pixel Neon) and 10 analog (Pure Minimal, Orange Sport, Pink
+Elegance, Green Radar, Yellow Racing, Chrono White, Arc Minimal, Multicolor, Hybrid, Glow Orbit), simple to busy. Many
+use baked-in neon glow (`glow_glyphs`) or 7-segment glyphs with dim "ghost" segments (`seg_glyphs`). Bundled with the
+first 10 (48 faces in the picker; new chip **Neon**, "Big digits" is now **Digital**). Verified on the watch:
+"Lime Dashboard" (month, day, Bluetooth, steps, kcal, HR, battery %, battery icon, AM/PM) validated and installed.
+- **12-hour time:** `AT+SHM:12` / `AT+SHM:24` (OnWear `setTimeFormat`), echoed by the watch. Watch face tab →
+  "Watch clock: 12-hour AM/PM / 24-hour" (`WatchProtocol.setTimeFormat`). The watch is set to 12-hour now.
+- AM/PM (show 6): image 0 = AM, 1 = PM. Bluetooth (show 9): 0 = disconnected, 1 = connected. (Seen in market faces.)
+- **Face files must be a multiple of 4 bytes.** The watch rejects a last DFU buffer that isn't word-aligned
+  (`10 0A 07`). Market faces end with a 16-byte footer plus FF padding; `facelib.build` and `UiDial.build` now do the
+  same. 4 of the first 10 faces were 2 bytes off and were rebuilt.
+- After a failed DFU the watch may keep rejecting a buffer at a 4 KB sector start (`10 0A 07` + offset 0x27000, every
+  resend). `RealtekDfu` looped forever on that; it now gives up after 8 rejections in total. A new session (restart
+  the app) installs fine.
+- Bundled faces are written by name (`MarketFaces.importBundled`, `BUNDLE_VERSION` 2), so rebuilt faces replace the
+  old copies.
+
 **21 Dec (later): CUSTOM FACES WORK. The "integrity field" is a plain SHA-256, not a signature.** Realtek's DFU SDK
 (`BaseBinInputStream.parseImageHeaderEx`, offset helper `a()` = 372 for IC type 9) reads a `sha256` from image-header
 offset 372 = file [884:916]. It is **SHA-256 over file[524:884] + file[1172:]**: the image header after the 12-byte

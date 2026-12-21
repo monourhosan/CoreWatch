@@ -63,6 +63,7 @@ class RealtekDfu(
     private var sent = 0           // bytes of [body] the watch has confirmed
     private var bufferLen = 0      // size of the buffer waiting for its check
     private var retries = 0
+    private var rejects = 0        // all rejected buffers of this transfer
     private var lastPercent = -1
     private var finished = false
 
@@ -130,7 +131,9 @@ class RealtekDfu(
                         sendBuffer()
                     }
                 } else {
-                    if (++retries > 3) return finish("buffer check failed at $sent (${b.toHexString()})")
+                    // Also cap the total: on 21 Dec the watch kept rewinding to a 4 KB sector start and the per-offset
+                    // counter never ran out, so the transfer looped forever.
+                    if (++retries > 3 || ++rejects > 8) return finish("buffer check failed at $sent (${b.toHexString()})")
                     link.log("Realtek DFU: buffer at $sent rejected (${b.toHexString()}), resending")
                     sent = offset.coerceIn(0, sent)
                     sendBuffer()
