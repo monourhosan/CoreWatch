@@ -16,7 +16,50 @@ new chat. Start a new chat with: *"Read README.md in D:\All App\watch and contin
 
 ---
 
-## Status (21 Dec 2026)
+## Status (22 Dec 2026)
+
+**22 Dec: face preview.** Tapping a face (Face Gallery or My Faces) opens `FacePreviewDialog` - a big mock watch (straps, case, crown) around the face image, with Install / Delete / Cancel. The image is the static preview; live fields (time, steps...) show on the real watch.
+
+**22 Dec (evening): more helpers.** Health: a *Today* card with progress rings (steps vs goal, sleep vs goal, watch battery;
+goals in `AppPrefs.stepGoal` 8000 / `sleepGoalMin` 480, changed with − / + on the Steps and Sleep pages, which also mark
+days/nights that reached the goal), a *Weekly summary* page (7-day averages, best day, goal days, from the stored readings),
+and on the Health Connect page: Open Google Health / Health Connect buttons, a per-type list of what was collected and what is
+still waiting, and *Export as CSV* (`AppViewModel.exportCsv`, saved to Downloads). Health Connect already receives every record
+type this watch produces (heart rate, resting HR, SpO2, blood pressure, steps, calories, distance, sleep with stages,
+workouts), so there was nothing more to add there. My Watch: an at-a-glance card (battery, steps, heart, last sync, Sync now,
+Find watch). Face Gallery: star favourites (`AppPrefs.favoriteFaces`), a ★ Favorites chip and a name search. Checked on the
+phone: Today card, My Watch card, stars and search. **Not yet looked at on the phone:** the Weekly summary page, the goal
+cards on Steps/Sleep and the extra Health Connect cards (they compile and the app did not crash).
+
+**22 Dec (later still): Health tab redesigned (`ui/HealthScreen.kt`, replaces `DashboardScreen`).** The front page is only a
+grid of 8 tiles (Heart rate, Sleep, Steps, Calories, Blood oxygen, Blood pressure, Distance, Workouts) plus a Health
+Connect row, each showing its latest value. Tapping a tile opens its own page: heart rate (now, today's low/avg/high,
+chart, recent readings), sleep (the full `SleepCard`), steps / calories / distance (today and a bar per day for 7 days),
+blood oxygen and blood pressure (latest and recent readings), workouts, and Health Connect (access, sync, auto-sync).
+Checked on the phone.
+
+**22 Dec (later): app redesigned like the iPhone watch app, with dark and light themes.** Tabs are now **My Watch /
+Face Gallery / Health** on a floating pill bar (`ui/FloatingTabBar.kt`). `ui/MyWatchScreen.kt` is the new home: All Watches
+pill (shows the watch + Connect/Disconnect), a sun/moon button (one-tap dark/light), the watch name, Search Settings,
+**My Faces** (faces installed from the app, newest first, Edit removes them from the row; `AppPrefs.myFaces`, recorded when a
+DFU install finishes) and grouped rows: Clock (12/24-hour), Find My Watch, Workout (control card + workouts list moved here
+from the Health tab), Health (opens the Health tab), Appearance (Dark / Light / Same as the phone; `AppPrefs.themeMode`,
+default dark) and General (the old Device screen: MAC, connect, info, packet log). Face Gallery is the old Watch face tab
+with bezel-framed previews. `ui/Theme.kt` has a dark and a light scheme (orange accent); system bar icons follow the choice.
+Apple Watch settings this watch has no protocol for (Notifications, Smart Stack, Control Center, App View, Action Button,
+Cellular, Gestures, Accessibility) are deliberately not listed. Checked on the phone in both themes.
+
+**22 Dec: 21 more smart-style faces (7 layouts x 3 themes).** The user sent 7 new screenshots and asked for each layout
+in 3 versions (the original look, plus two with a different dial colour and font): `tools/face/designs4.py`. Original
+designs in those styles, not copies. Tall Clock / Tall Bronze / Tall Mint (huge stretched numerals, 3 round buttons),
+Vital Dash / Vital Navy / Vital Crimson (side rails, battery gauge card, 3 buttons), Trail Compass / Trail Forest /
+Trail Dusk (compass ring, seconds sub-dial at (168, 208)), Face Art / Face Sunset / Face Mint (flat portrait, the nose
+is the hour/minute divider), Daily Rings / Daily Navy / Daily Plum (HH:MM:SS, three rings whose outer ring is the battery),
+Dive Bezel / Dive Green / Dive Orange (analog, coloured bezel, dot hours), Moon Stack / Moon Plum / Moon Ocean (time, moon
+strip, heart rate and steps). All use the Smart chip; `BUNDLE_VERSION` 4, picker now shows 85 faces. Only live fields
+the watch has are used; moon strip, compass marks, weekday letters row and the portrait are fixed art. Serif themes use
+Times/Cambria (Georgia, Constantia and Candara have old-style digits that sit at different heights). **Not yet
+installed on a watch**: all 21 build, are word-aligned and pass the opaque-glyph check, but look at them on the watch.
 
 **21 Dec (night): 16 "smartwatch-style" faces.** The user sent screenshots of another maker's watch faces and asked
 for the same layouts, plus each one again with a different dial colour and font. These are original designs in

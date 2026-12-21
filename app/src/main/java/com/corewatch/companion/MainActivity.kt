@@ -18,8 +18,12 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Watch
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.corewatch.companion.ui.FloatingTabBar
+import com.corewatch.companion.ui.MyWatchScreen
+import com.corewatch.companion.ui.TabItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -35,13 +39,14 @@ import androidx.core.content.ContextCompat
 import androidx.health.connect.client.PermissionController
 import com.corewatch.companion.ble.hexToBytesOrNull
 import com.corewatch.companion.ui.CoreWatchTheme
-import com.corewatch.companion.ui.DashboardScreen
+import com.corewatch.companion.ui.HealthScreen
 import com.corewatch.companion.ui.DeviceScreen
 import com.corewatch.companion.ui.WatchFaceScreen
 
 class MainActivity : ComponentActivity() {
 
     private val vm: AppViewModel by viewModels()
+    private val transparent = android.graphics.Color.TRANSPARENT
 
     private var afterBluetoothReady: (() -> Unit)? = null
 
@@ -95,8 +100,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // The app always uses a white/light theme, so the system bars need dark icons regardless of the
         // phone's own light/dark setting (the default here would follow the phone, not this app's theme).
-        val transparent = android.graphics.Color.TRANSPARENT
-        enableEdgeToEdge(statusBarStyle = SystemBarStyle.light(transparent, transparent), navigationBarStyle = SystemBarStyle.light(transparent, transparent))
+        enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(transparent), navigationBarStyle = SystemBarStyle.dark(transparent))
 
         // Debug builds only: lets a developer send raw bytes from a PC with
         // adb shell am broadcast -a com.corewatch.DEBUG_WRITE --es char <uuid> (--es text <ascii> | --es hex <hex>)
@@ -158,34 +162,45 @@ class MainActivity : ComponentActivity() {
         if (hasPerms && vm.ble.isBluetoothOn && savedInstanceState == null) vm.connectWatch()
 
         setContent {
-            CoreWatchTheme {
+            val mode by vm.themeMode.collectAsStateWithLifecycle()
+            val dark = when (mode) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
+            // System bar icons follow the app's own theme (dark/light/system), not only the phone's setting.
+            DisposableEffect(dark) {
+                val style = if (dark) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent)
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                onDispose { }
+            }
+            CoreWatchTheme(dark) {
                 var tab by rememberSaveable { mutableIntStateOf(0) }
                 val snackbar = remember { SnackbarHostState() }
                 LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
+                val tabs = remember {
+                    listOf(
+                        TabItem("My Watch", Icons.Filled.Watch),
+                        TabItem("Face Gallery", Icons.Filled.Palette),
+                        TabItem("Health", Icons.Filled.Favorite),
+                    )
+                }
 
                 Scaffold(
                     snackbarHost = { SnackbarHost(snackbar) },
-                    bottomBar = {
-                        NavigationBar {
-                            NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Filled.Favorite, null) }, label = { Text("Health") })
-                            NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.Filled.Palette, null) }, label = { Text("Watch face") })
-                            NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Filled.Watch, null) }, label = { Text("Device") })
-                        }
-                    },
+                    bottomBar = { FloatingTabBar(tabs, tab) { tab = it } },
                 ) { padding ->
                     val m = Modifier.padding(padding)
                     when (tab) {
-                        0 -> DashboardScreen(
+                        0 -> MyWatchScreen(
+                            vm = vm,
+                            modifier = m,
+                            withBluetooth = ::withBluetooth,
+                            onOpenHealth = { tab = 2 },
+                            onOpenGallery = { tab = 1 },
+                        )
+                        1 -> WatchFaceScreen(vm = vm, modifier = m)
+                        else -> HealthScreen(
                             vm = vm,
                             modifier = m,
                             onConnect = { withBluetooth { vm.connectWatch() } },
                             onRequestHealthAccess = ::requestHealthAccess,
-                        )
-                        1 -> WatchFaceScreen(vm = vm, modifier = m)
-                        else -> DeviceScreen(
-                            vm = vm,
-                            modifier = m,
-                            withBluetooth = ::withBluetooth,
                         )
                     }
                 }

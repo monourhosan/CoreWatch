@@ -27,6 +27,35 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("bind_key", null)
         set(value) = prefs.edit().putString("bind_key", value).apply()
 
+    /** 0 follow the phone, 1 light, 2 dark (default: dark, like the watch companion apps it is styled after). */
+    var themeMode: Int
+        get() = prefs.getInt("theme_mode", 2)
+        set(value) = prefs.edit().putInt("theme_mode", value).apply()
+
+    /** The watch clock format last set from the app (the watch itself is on 12-hour). */
+    var twelveHour: Boolean
+        get() = prefs.getBoolean("twelve_hour", true)
+        set(value) = prefs.edit().putBoolean("twelve_hour", value).apply()
+
+    /** Names of faces installed from the app, newest first (the "My Faces" row). */
+    var myFaces: List<String>
+        get() = prefs.getString("my_faces", "").orEmpty().split('\n').filter { it.isNotBlank() }
+        set(value) = prefs.edit().putString("my_faces", value.joinToString("\n")).apply()
+
+    var stepGoal: Int
+        get() = prefs.getInt("step_goal", 8000)
+        set(value) = prefs.edit().putInt("step_goal", value).apply()
+
+    /** Sleep goal in minutes (default 8 h). */
+    var sleepGoalMin: Int
+        get() = prefs.getInt("sleep_goal_min", 480)
+        set(value) = prefs.edit().putInt("sleep_goal_min", value).apply()
+
+    /** Names of faces the user starred in the Face Gallery. */
+    var favoriteFaces: Set<String>
+        get() = prefs.getString("fav_faces", "").orEmpty().split('\n').filter { it.isNotBlank() }.toSet()
+        set(value) = prefs.edit().putString("fav_faces", value.joinToString("\n")).apply()
+
     var stepsCleanupDone: Boolean
         get() = prefs.getBoolean("steps_cleanup_v1", false)
         set(value) = prefs.edit().putBoolean("steps_cleanup_v1", value).apply()

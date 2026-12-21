@@ -84,6 +84,28 @@ object FaceStyles {
         "World Bronze" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS),
         "Health Graph" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
         "Health Green" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
+        // 7 more layouts x 3 themes (tools/face/designs4.py).
+        "Tall Clock" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.MINIMAL),
+        "Tall Bronze" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.MINIMAL),
+        "Tall Mint" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.MINIMAL),
+        "Vital Dash" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
+        "Vital Navy" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
+        "Vital Crimson" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
+        "Trail Compass" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
+        "Trail Forest" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
+        "Trail Dusk" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
+        "Face Art" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.MINIMAL),
+        "Face Sunset" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.MINIMAL),
+        "Face Mint" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.MINIMAL),
+        "Daily Rings" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
+        "Daily Navy" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
+        "Daily Plum" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
+        "Dive Bezel" to setOf(FaceStyle.SMART, FaceStyle.ANALOG, FaceStyle.ACTIVITY),
+        "Dive Green" to setOf(FaceStyle.SMART, FaceStyle.ANALOG, FaceStyle.ACTIVITY),
+        "Dive Orange" to setOf(FaceStyle.SMART, FaceStyle.ANALOG, FaceStyle.ACTIVITY),
+        "Moon Stack" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
+        "Moon Plum" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
+        "Moon Ocean" to setOf(FaceStyle.SMART, FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
     )
 
     fun of(name: String): Set<FaceStyle> {

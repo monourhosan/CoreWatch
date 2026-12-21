@@ -21,7 +21,7 @@ class PermissionsRationaleActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            CoreWatchTheme {
+            CoreWatchTheme(dark = com.corewatch.companion.data.AppPrefs(this).themeMode.let { it == 2 || (it == 0 && androidx.compose.foundation.isSystemInDarkTheme()) }) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(
                         Modifier.safeDrawingPadding().padding(24.dp),

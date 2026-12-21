@@ -42,6 +42,7 @@ fun DeviceScreen(
     vm: AppViewModel,
     modifier: Modifier = Modifier,
     withBluetooth: (() -> Unit) -> Unit,
+    showTitle: Boolean = true,
 ) {
     val state by vm.ble.state.collectAsStateWithLifecycle()
     val address by vm.watchAddress.collectAsStateWithLifecycle()
@@ -58,7 +59,7 @@ fun DeviceScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Device", style = MaterialTheme.typography.headlineMedium)
+        if (showTitle) Text("Device", style = MaterialTheme.typography.headlineMedium)
 
         SectionCard {
             Text("Watch", style = MaterialTheme.typography.titleMedium)

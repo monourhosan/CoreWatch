@@ -21,6 +21,10 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -49,7 +53,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.corewatch.companion.AppViewModel
 import com.corewatch.companion.face.MarketFaces
@@ -65,6 +71,9 @@ fun WatchFaceScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     var chosen by remember { mutableStateOf<MarketFaces.Face?>(null) }
     var showHelp by remember { mutableStateOf(false) }
     var style by rememberSaveable { mutableStateOf(FaceStyle.ALL) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var onlyFav by rememberSaveable { mutableStateOf(false) }
+    val favorites by vm.favoriteFaces.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refreshMarketFaces() }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         vm.importMarketFaces(uris)
@@ -81,9 +90,9 @@ fun WatchFaceScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Watch faces", style = MaterialTheme.typography.headlineMedium)
+                        Text("Face Gallery", fontSize = 30.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         Text(
-                            uploading?.let { "Installing… $it%" } ?: "Tap a face to put it on your watch",
+                            uploading?.let { "Installing… $it%" } ?: "Tap a face to install it",
                             color = if (uploading != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -95,16 +104,27 @@ fun WatchFaceScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                     }
                 }
                 uploading?.let { LinearProgressIndicator(progress = { it / 100f }, modifier = Modifier.fillMaxWidth()) }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Watch clock", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                    FilledTonalButton(onClick = { vm.setTimeFormat(true) }) { Text("12-hour AM/PM") }
-                    TextButton(onClick = { vm.setTimeFormat(false) }) { Text("24-hour") }
-                }
+                androidx.compose.material3.OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    placeholder = { Text("Search faces") },
+                    leadingIcon = { Icon(androidx.compose.material.icons.Icons.Filled.Search, null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 if (faces.isNotEmpty()) {
                     Row(
                         Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        if (favorites.isNotEmpty()) {
+                            FilterChip(
+                                selected = onlyFav,
+                                onClick = { onlyFav = !onlyFav },
+                                label = { Text("★ Favorites · ${favorites.size}") },
+                            )
+                        }
                         FaceStyle.entries.forEach { s ->
                             val count = faces.count { s in FaceStyles.of(it.name) }
                             if (count > 0) {
@@ -126,27 +146,28 @@ fun WatchFaceScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                 }
             }
         }
-        items(faces.filter { style in FaceStyles.of(it.name) }, key = { it.file.name }) { f ->
+        items(
+            faces.filter {
+                style in FaceStyles.of(it.name) && (!onlyFav || it.name in favorites) &&
+                    (search.isBlank() || it.name.contains(search.trim(), ignoreCase = true))
+            },
+            key = { it.file.name },
+        ) { f ->
             Column(
                 Modifier.clickable(enabled = uploading == null) { chosen = f },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                val bmp = f.preview
-                if (bmp != null) {
-                    Image(
-                        bmp.asImageBitmap(), f.name,
-                        Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(bmp.width.toFloat() / bmp.height)
-                            .clip(RoundedCornerShape(12.dp)),
-                    )
-                } else {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(160f / 187f)
-                            .background(Color.Black, RoundedCornerShape(12.dp)),
-                    )
+                Box {
+                    FaceThumb(f, Modifier.fillMaxWidth())
+                    val fav = f.name in favorites
+                    IconButton(onClick = { vm.toggleFavoriteFace(f.name) }, modifier = Modifier.align(Alignment.TopEnd).size(34.dp)) {
+                        Icon(
+                            if (fav) androidx.compose.material.icons.Icons.Filled.Star else androidx.compose.material.icons.Icons.Filled.StarBorder,
+                            if (fav) "Remove from favorites" else "Add to favorites",
+                            tint = if (fav) Color(0xFFFFC107) else Color.White.copy(alpha = 0.8f),
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
                 Text(
                     f.name,
@@ -160,26 +181,11 @@ fun WatchFaceScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     }
 
     chosen?.let { f ->
-        AlertDialog(
-            onDismissRequest = { chosen = null },
-            title = { Text(f.name) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    f.preview?.let { Image(it.asImageBitmap(), null, Modifier.width(160.dp).clip(RoundedCornerShape(12.dp))) }
-                    Text(
-                        "Install this face on the watch? It takes about 15 seconds; keep the watch near the phone. " +
-                            "The watch restarts into the new face and reconnects by itself.",
-                    )
-                    Text("${f.sizeBytes / 1024} KB", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            },
-            confirmButton = { TextButton(onClick = { vm.installMarketFace(f); chosen = null }) { Text("Install") } },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { vm.deleteMarketFace(f); chosen = null }) { Text("Delete") }
-                    TextButton(onClick = { chosen = null }) { Text("Cancel") }
-                }
-            },
+        FacePreviewDialog(
+            face = f,
+            onInstall = { vm.installMarketFace(f); chosen = null },
+            onDismiss = { chosen = null },
+            onDelete = { vm.deleteMarketFace(f); chosen = null },
         )
     }
     if (showHelp) {

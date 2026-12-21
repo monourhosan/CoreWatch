@@ -87,7 +87,7 @@ class MarketFaces(private val context: Context) {
 
     companion object {
         private const val UI = 2560
-        private const val BUNDLE_VERSION = 3
+        private const val BUNDLE_VERSION = 4
 
         fun isMarketFace(b: ByteArray): Boolean =
             RealtekDfu.isDfuImage(b) && b.size > UI + 64 &&

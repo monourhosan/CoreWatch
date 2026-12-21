@@ -80,7 +80,68 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshWorkoutState() = ble.protocol.querySportState()
     fun findWatch() = ble.protocol.findWatch()
 
+    val themeMode = MutableStateFlow(prefs.themeMode)
+    fun setThemeMode(mode: Int) { prefs.themeMode = mode; themeMode.value = mode }
+
+    val twelveHour = MutableStateFlow(prefs.twelveHour)
+
+    val stepGoal = MutableStateFlow(prefs.stepGoal)
+    fun setStepGoal(v: Int) { val g = v.coerceIn(1000, 50_000); prefs.stepGoal = g; stepGoal.value = g }
+    val sleepGoalMin = MutableStateFlow(prefs.sleepGoalMin)
+    fun setSleepGoalMin(v: Int) { val g = v.coerceIn(240, 720); prefs.sleepGoalMin = g; sleepGoalMin.value = g }
+
+    val favoriteFaces = MutableStateFlow(prefs.favoriteFaces)
+    fun toggleFavoriteFace(name: String) {
+        val s = if (name in favoriteFaces.value) favoriteFaces.value - name else favoriteFaces.value + name
+        prefs.favoriteFaces = s; favoriteFaces.value = s
+    }
+
+    /** Saves every stored reading as a CSV file in the phone's Downloads folder. */
+    fun exportCsv() {
+        viewModelScope.launch {
+            val msg = withContext(Dispatchers.IO) {
+                runCatching {
+                    val all = repo.readings.value
+                    val fmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
+                    fun t(ms: Long) = fmt.format(java.util.Date(ms))
+                    val sb = StringBuilder("type,time,value,value2,end_time,details\n")
+                    all.sortedBy { it.time }.forEach { r ->
+                        val details = when {
+                            r.workout != null -> "${r.workout.name}; ${r.workout.steps} steps; ${r.workout.kcal} kcal; ${r.workout.meters} m; HR avg ${r.workout.avgHr}"
+                            r.segments != null -> r.stageMinutes().entries.joinToString("; ") { "${it.key.label} ${it.value} min" }
+                            else -> ""
+                        }
+                        sb.append("${r.type.name},${t(r.time)},${r.value},${r.value2 ?: ""},${r.endTime?.let { t(it) } ?: ""},\"$details\"\n")
+                    }
+                    val name = "corewatch-health-" + java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(java.util.Date()) + ".csv"
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
+                        put(android.provider.MediaStore.Downloads.MIME_TYPE, "text/csv")
+                    }
+                    val resolver = getApplication<Application>().contentResolver
+                    val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("can't create the file")
+                    resolver.openOutputStream(uri)?.use { it.write(sb.toString().toByteArray()) }
+                    "Saved ${all.size} readings to Downloads/$name"
+                }.getOrElse { "Export failed: ${it.message}" }
+            }
+            _messages.tryEmit(msg)
+        }
+    }
+
+    /** Faces installed from the app, newest first. */
+    val myFaces = MutableStateFlow(prefs.myFaces)
+    private var pendingFaceName: String? = null
+    private fun addMyFace(name: String) {
+        val list = (listOf(name) + myFaces.value.filter { it != name }).take(12)
+        prefs.myFaces = list; myFaces.value = list
+    }
+    fun removeMyFace(name: String) {
+        val list = myFaces.value.filter { it != name }
+        prefs.myFaces = list; myFaces.value = list
+    }
+
     fun setTimeFormat(twelveHour: Boolean) {
+        prefs.twelveHour = twelveHour; this.twelveHour.value = twelveHour
         ble.protocol.setTimeFormat(twelveHour)
         _messages.tryEmit(if (twelveHour) "Watch set to 12-hour time (AM/PM)" else "Watch set to 24-hour time")
     }
@@ -124,10 +185,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     is WatchEvent.FaceUpload -> when {
                         e.error != null -> {
                             faceUploadProgress.value = null
+                            pendingFaceName = null
                             _messages.tryEmit("Watch face not installed: ${e.error}")
                         }
                         e.done -> {
                             faceUploadProgress.value = null
+                            pendingFaceName?.let { addMyFace(it) }
+                            pendingFaceName = null
                             _messages.tryEmit("Watch face installed")
                         }
                         else -> faceUploadProgress.value = e.percent
@@ -512,10 +576,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val bytes = withContext(Dispatchers.IO) { runCatching { face.file.readBytes() }.getOrNull() }
                 ?: run { _messages.tryEmit("Couldn't read ${face.name}"); return@launch }
             faceUploadProgress.value = 0
+            pendingFaceName = face.name
             runCatching { ble.protocol.uploadWatchFace(bytes) }.onSuccess {
                 _messages.tryEmit("Installing ${face.name}… the watch restarts when it's done")
             }.onFailure {
                 faceUploadProgress.value = null
+                pendingFaceName = null
                 _messages.tryEmit("Couldn't send the face: ${it.message}")
             }
         }
