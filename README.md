@@ -27,8 +27,8 @@ the watch has (time, AM/PM, weekday, day, month, HR, steps, kcal, battery). Weat
 phase, world time and music can't be live on this watch, so the compass, the 24-hour ring and the graphs are fixed art.
 New chip **Smart**; `BUNDLE_VERSION` 3; the picker shows 64 faces (checked on the phone).
 - Compass Duo turns its hands around an off-centre point: element +20/+22 = (156, 92), not (120, 140). The watch
-  validated and installed it (`10 03 01`). Whether the hands really turn around (156, 92) on the screen still needs
-  the user to look. If they don't, move the dial to the centre (`Hand` cx/cy in `facelib.py`).
+  validated and installed it (`10 03 01`), and the user confirmed the hands turn around the right-hand dial. So the
+  hand centre (+20/+22) can be anywhere on the screen (`Hand` cx/cy in `facelib.py`).
 
 **21 Dec (evening): 20 neon faces + 12-hour clock.** `tools/face/designs2.py` builds 20 faces on pure black in neon
 orange / pink / yellow / green / white, all with AM/PM: 10 digital (Neon Mono, Orange Stack, Pink Glow, Lime Dashboard,
