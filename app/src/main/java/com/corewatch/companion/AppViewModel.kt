@@ -285,6 +285,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _health.update { it.copy(autoSync = on) }
     }
 
+    /** The sleep report as a Health Connect title and notes, or null when it cannot be worked out. */
+    private fun sleepReportFor(night: Reading): Pair<String, String>? = runCatching {
+        val all = repo.readings.value
+        val r = com.corewatch.companion.sleep.SleepAnalysis.analyse(all, profile.value, sleepGoalMin.value, night) ?: return@runCatching null
+        val notes = buildString {
+            appendLine("${r.title}. Sleep score ${r.score}/100.")
+            appendLine()
+            appendLine(r.summary)
+            appendLine()
+            r.factors.forEach { appendLine("- ${it.name}: ${it.value} (${when (it.verdict) { com.corewatch.companion.sleep.Verdict.GOOD -> "good"; com.corewatch.companion.sleep.Verdict.OK -> "fair"; else -> "needs work" }})") }
+            appendLine()
+            appendLine("To improve:")
+            r.improve.take(3).forEach { appendLine("- $it") }
+            append("Wellness estimate from a wrist watch, not medical advice. Made by CoreWatch.")
+        }
+        "Sleep ${r.score}/100 - ${r.title}" to notes
+    }.getOrNull()
+
     fun syncHealth(silent: Boolean = false) {
         if (_health.value.syncing) return
         viewModelScope.launch {
@@ -306,6 +324,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         repo.markUnsynced { it.type == ReadingType.HEART_RATE || it.type == ReadingType.SLEEP }
                     }.onSuccess { prefs.hcLayoutV2Done = true }
                 }
+                if (!prefs.hcSleepReportDone) {
+                    // Rewrite earlier nights so they carry the sleep report (score, summary, advice).
+                    repo.markUnsynced { it.type == ReadingType.SLEEP && !it.isNap }
+                    prefs.hcSleepReportDone = true
+                }
                 val pending = repo.readings.value.filterNot { it.synced }
                 if (!prefs.stepsCleanupDone) {
                     // Remove step records written by early test builds (wrong values) before writing the corrected ones.
@@ -315,7 +338,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }.onSuccess { prefs.stepsCleanupDone = true }
                 }
-                val written = withContext(Dispatchers.IO) { health.sync(pending, repo.readings.value) }
+                val written = withContext(Dispatchers.IO) { health.sync(pending, repo.readings.value) { night -> sleepReportFor(night) } }
                 repo.markSynced(written)
                 val now = System.currentTimeMillis()
                 prefs.lastSync = now

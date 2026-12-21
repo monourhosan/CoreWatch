@@ -90,7 +90,12 @@ class HealthConnectManager(private val context: Context) {
      * clock hour holding all that hour's samples, so a later sample updates the hour's record instead of
      * adding a second one.
      */
-    suspend fun sync(readings: List<Reading>, all: List<Reading> = readings): Set<String> {
+    suspend fun sync(
+        readings: List<Reading>,
+        all: List<Reading> = readings,
+        /** Title and notes (the sleep report) for a night, or null to write the plain "Sleep". */
+        sleepInfo: (Reading) -> Pair<String, String>? = { null },
+    ): Set<String> {
         val granted = grantedPermissions()
         val written = mutableSetOf<String>()
         val records = mutableListOf<Pair<Record, List<String>>>()
@@ -135,7 +140,8 @@ class HealthConnectManager(private val context: Context) {
                 )
                 ReadingType.SLEEP -> SleepSessionRecord(
                     startTime = t, startZoneOffset = offset(t), endTime = end, endZoneOffset = offset(end),
-                    title = if (r.isNap) "Nap" else "Sleep",
+                    title = if (r.isNap) "Nap" else (sleepInfo(r)?.first ?: "Sleep"),
+                    notes = if (r.isNap) null else sleepInfo(r)?.second,
                     stages = r.segments.orEmpty()
                         .filter { it.end > it.start && it.start >= r.time && it.end <= end.toEpochMilli() }
                         .map { SleepSessionRecord.Stage(Instant.ofEpochMilli(it.start), Instant.ofEpochMilli(it.end), stageType(it.stage)) },

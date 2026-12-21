@@ -140,8 +140,8 @@ object SleepAnalysis {
         all.filter { isNight(it) }.maxByOrNull { it.time }
             ?: all.filter { it.type == ReadingType.SLEEP && !it.isNap }.maxByOrNull { it.time }
 
-    fun analyse(all: List<Reading>, profile: Profile, goalMin: Int): SleepReport? {
-        val night = lastNight(all) ?: return null
+    fun analyse(all: List<Reading>, profile: Profile, goalMin: Int, forNight: Reading? = null): SleepReport? {
+        val night = forNight ?: lastNight(all) ?: return null
         val nights = all.filter { isNight(it) && it.time <= night.time }.sortedBy { it.time }.takeLast(7)
         val history = nights.map { n ->
             val r = build(all, profile, goalMin, n, withHistory = false)

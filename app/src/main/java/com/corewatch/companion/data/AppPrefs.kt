@@ -78,6 +78,11 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("hc_layout_v2", false)
         set(value) = prefs.edit().putBoolean("hc_layout_v2", value).apply()
 
+    /** Set once sleep sessions have been rewritten to Health Connect with the sleep-report title and notes. */
+    var hcSleepReportDone: Boolean
+        get() = prefs.getBoolean("hc_sleep_report", false)
+        set(value) = prefs.edit().putBoolean("hc_sleep_report", value).apply()
+
     companion object {
         /** XINJI-C1 / CORE C1, firmware V0.05 4150, UI 4150-01 */
         const val DEFAULT_WATCH_ADDRESS = "AA:BB:CC:DD:EE:FF"
