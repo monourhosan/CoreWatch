@@ -18,6 +18,22 @@ new chat. Start a new chat with: *"Read README.md in D:\All App\watch and contin
 
 ## Status (21 Dec 2026)
 
+**21 Dec (later): CUSTOM FACES WORK. The "integrity field" is a plain SHA-256, not a signature.** Realtek's DFU SDK
+(`BaseBinInputStream.parseImageHeaderEx`, offset helper `a()` = 372 for IC type 9) reads a `sha256` from image-header
+offset 372 = file [884:916]. It is **SHA-256 over file[524:884] + file[1172:]**: the image header after the 12-byte
+control header up to the hash, then everything after the hash and the empty 256-byte RSA signature slot ([916:1172],
+all FF). Matches all 18 market faces exactly. Earlier searches only tried one contiguous range, which is why they
+failed. Verified on the watch: an inverted-colour "Big Digits Grey" with the hash rewritten validated (`10 03 01`,
+the same edit without it was `10 03 05` on 19 Dec), and an app-designed face ("Ocean Sport") installed and validated.
+- `UiDial.seal()` writes the hash; `UiDial.build` and `MarketFaces.recolorBackground` call it. `tools/face/seal.py`
+  does the same for files.
+- **10 new faces** (`tools/face/designs.py`, library `tools/face/facelib.py`, see "Making new faces" below): Neon Pulse,
+  Classic Ivory, Midnight Gold, Sunset Card, Terminal, Activity Rings, Bold Split, Ocean Sport, Paper, Pixel Arcade.
+  Shipped in `app/src/main/assets/faces/`, copied into the face library on first start (`MarketFaces.importBundled`,
+  once per `BUNDLE_VERSION`; raise it when the bundled set changes). The picker shows 28 faces.
+- Only "Ocean Sport" has been installed on the watch so far; whether it *looks* right on the watch (hands, centred
+  numbers, battery, date) needs the user's eyes. The other 9 use the same element kinds.
+
 **21 Dec: style filter for faces, and the signing question checked again.** The Watch face tab now has filter
 chips (All · Analog · Big digits · Activity & health · Minimal, with counts). The 18 faces are tagged by hand from
 their previews in `face/FaceStyles.kt`; an imported face with an unknown name is guessed from words in its name.
@@ -81,10 +97,10 @@ these files; market faces come ready-made from its server. See Next steps.
 | Spot HR / SpO2 / BP measurement started from the phone | ❌ No such command exists in this firmware or in OnWear's SDK (see below). |
 | Write to Health Connect | ✅ Works: HR (one record per hour), BP, SpO2, steps, **sleep sessions with stages**, calories, distance, resting HR (new permission, the user must allow it). **Automatic:** 20 s after each batch from the watch, at app start, and every 15 min. Verified in Health Connect's own data screen. |
 | Shown in Google Health (com.fitbit.FitbitMobile) | Heart rate shows on its Heart page. Sleep page still said "No data" right after the first staged write; Google Health reads Health Connect on its own schedule. Check again later. |
-| **Face via Realtek DFU (UI_v2.1)** | 🟡 DFU verified on the watch 18 Dec: the market face installs and shows. Our own built face is rejected at validate (`10 03 05`) because of the unknown 32-byte integrity field. |
+| **Face via Realtek DFU (UI_v2.1)** | ✅ 21 Dec: own faces validate and install once the SHA-256 image hash is written (`UiDial.seal`). 10 app faces bundled. |
 | **Face actually shown on the watch (old 03F0 path)** | ❌ Never. Cause found 18 Dec: this firmware does not use 03F0 faces at all (a market face sent that way didn't show either). Every transfer completes (366 KB "Stacked Bold" on 16 Dec 19:45: 180/180 blocks, `FSS:23,100`), but the watch keeps its stock face, also after switching faces on the watch. Size is not the cause. The transfer steps match OnWear's code exactly (`startDial` type 1 → `AT+SUM:20`, 03F0, 2048-byte blocks, nothing after), so the watch must be rejecting the file contents. OnWear's own build `ref_1.bin` (233 KB, made by running OnWear's builder) dropped the link at block 50/114, twice. `AT+FSS:17,x` is music control, not a face result. |
 | **Studio tab** | 🗑️ Removed 19 Dec: it only ever duplicated the Watch face tab's working "install a market face" picker, because a design made in the in-app editor can never be sent (the watch's integrity check covers virtually the whole file, confirmed 19 Dec, see below) and there is no way to add one outside the maker's own server. The builder code (`DialBuilder`, `UiDial`, `WatchFaceRenderer`, the face-editor state in `AppViewModel`) stays, reachable only through debug broadcasts, for research. |
-| **Colour/text edits to a real market face** (19 Dec) | ❌ Tried and rejected on the watch: `MarketFaces.recolorBackground` makes a new copy of a real face with its background colours inverted (not a stray byte — a real visible edit), sent by the same DFU path. Rejected the same way as a built-from-scratch face. Confirms the integrity check, not just the unknown DFU rejects custom files. |
+| **Colour/text edits to a real market face** (19 Dec) | ✅ since 21 Dec with the hash rewritten (validated on the watch). 19 Dec, without it: rejected on the watch: `MarketFaces.recolorBackground` makes a new copy of a real face with its background colours inverted (not a stray byte — a real visible edit), sent by the same DFU path. Rejected the same way as a built-from-scratch face. Confirms the integrity check, not just the unknown DFU rejects custom files. |
 | Official signing (18 Dec) | 🔎 No public tool found (searched Realtek/OnWear/XINJI). Next: ask the maker. Draft message, spec and 10 mockup PNGs are in `design-submission/`. PNGs come from the debug broadcast `--ez export_designs true` (files in the app's external `designs/` folder). |
 | Watch-face editor (old Watch face tab) | 🗑️ Removed from the app 18 Dec (the watch refuses app-built faces). The builder code (`DialBuilder`, `UiDial`, `WatchFaceRenderer`, view-model face functions) stays for research, reachable only through the debug broadcasts. |
 | Ready-made app faces | 🗑️ Removed 18 Dec (both the old 12 and the 10 redesigned ones). An old one left in the saved editor state is replaced by a plain face on load. |
@@ -182,6 +198,7 @@ connects: unlock the phone, open the app, then tap the watch.
 | `face/WatchFaceRenderer.kt` | Draws a face, shared by the preview and PNG export |
 | `face/DialBuilder.kt` | (Research/debug only) turns a face model into a watch file. It splits live fields from static text and renders glyphs. |
 | `face/UiDial.kt` | **UI_v2.1 face file (market format) — what this watch shows.** Built by `DialBuilder` for chip type 0 |
+| `assets/faces/*.bin` | The app's 10 own faces, built by `tools/face/designs.py` |
 | `face/FaceStyles.kt` | Style groups (Analog, Big digits, Activity & health, Minimal) for the Watch face tab's filter chips |
 | `face/MarketFaces.kt` | Library of imported market faces (files/market_faces/), validation, preview decoding |
 | `ble/RealtekDfu.kt` | Realtek silent GATT DFU (AES-256, buffer check) that installs UI_v2.1 faces. Started by `FissionProtocol.uploadWatchFace` when the file is an MP image |
@@ -437,9 +454,40 @@ answers are notifications `[10][opcode][status 1=ok][data]`:
 
 ---
 
+## Making new faces (21 Dec)
+
+`python -X utf8 designs.py <out dir>` (run from `tools/face`) builds every face in `FACES` as `<name>.bin` + a full-size
+render `<name>.png` + `sheet.png`, and warns when a live field's glyph background differs from the face behind it
+(battery icons always warn: their border is the outline; ignore). Copy the `.bin` files to `app/src/main/assets/faces/`,
+add the names to `face/FaceStyles.kt`, raise `MarketFaces.BUNDLE_VERSION`. Single file to the watch: adb push it into the
+app's external files folder and `--es face_file <name>`.
+
+`facelib.py` copies the market layout: header [0:1536] from `template_header.bin` (a market face's, lengths patched at
+50, 66 and 520), then the element table, the UI block, and the hash. Element table entry (48 bytes at 12 + 48·i):
+x +0, y +2, glyph w +8, h +10, first image +12, icon +16, 1 at +18, compressed +19, **alignment of x at +40**
+(0 left, 1 centre, 2 right). Hands: +20 centre x (120), +22 centre y (140), +24 width, +26 height, +28 pivot y
+inside the image. Byte 780 + 2i = what it shows, 781 + 2i = draw mode:
+
+| Shows | Code | Icon / mode | Images |
+|---|---|---|---|
+| background | 0xFF | 0 / 1 | raw RGB565 240×280 |
+| fixed image | 0xFF | 1 / 1 | 1 |
+| month, day, hour, minute, second | 1, 2, 3, 4, 5 | 4 / 2 | digits 0-9 |
+| heart rate, steps, kcal, distance, battery % | 11, 127, 128, 129, 17 | 4 / 2 | 0-9 `.` `/` `-` `:` (14) |
+| weekday | 7 | 1 / 4 | 14: 周日…周六, SUN…SAT |
+| battery level | 19 | 1 / 4 | 11 (0 … 100 %) |
+| AM/PM, Bluetooth link | 6, 9 | 1 / 4 | 2 each |
+| hour / minute / second hand | 3, 4, 5 | 3 / 6 | 1 raw image pointing up; **0x0000 is see-through** |
+
+Glyphs are opaque (they carry their own background colour), so live fields go on flat colour. Distance's decimal
+point and the Bluetooth image order are untested.
+
 ## Next steps
 
-1. ~~Find how the 32-byte integrity field at [884:916] is made.~~ **Closed 19 Dec: this cannot be done offline.**
+0. **Look at "Ocean Sport" on the watch** and install a few of the other new faces; fix any layout issue in
+   `designs.py` and rebuild.
+1. ~~Find how the 32-byte integrity field at [884:916] is made.~~ **Solved 21 Dec: SHA-256, see Status.** (The 19 Dec
+   conclusion below, "cannot be done offline", was wrong: it only tested contiguous hash ranges.)
    New test (`AppViewModel.mutateAndSendMarketFace`, debug broadcast `--es face_mutate "<name>" --ei offset <n> [--ei xor 1]`,
    flips one byte of a real stored market face and tries to install the result — read-only to everything except the
    one DFU attempt, the watch just refuses a bad image): a byte at offset 500 (MP-header padding, well before the

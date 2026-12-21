@@ -148,7 +148,20 @@ object UiDial {
         t.copyInto(out, 1536)
 
         uiBytes.copyInto(out, UI_START)
-        return out
+        return seal(out)
+    }
+
+    /**
+     * Writes the Realtek image hash the watch checks at validate (`10 03 05` when wrong): SHA-256 over
+     * [524, 884) + [1172, end), stored raw at [884, 916). [1172 - 256, 1172) is the unused RSA signature slot
+     * (all FF). Found 21 Dec 2026; matches all 18 market faces. Changes [b] in place and returns it.
+     */
+    fun seal(b: ByteArray): ByteArray {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        md.update(b, 524, 884 - 524)
+        md.update(b, 1172, b.size - 1172)
+        md.digest().copyInto(b, 884)
+        return b
     }
 
     private fun entry(t: ByteArray, i: Int, x: Int, y: Int, w: Int, h: Int, index: Int, icon: Int, compressed: Boolean, show: Int, count: Int) {

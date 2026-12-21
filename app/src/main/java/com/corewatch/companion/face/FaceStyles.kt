@@ -34,6 +34,17 @@ object FaceStyles {
         "Red Health AM" to setOf(FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
         "Teal and Yellow" to setOf(FaceStyle.BIG_DIGITS),
         "Yellow Top" to setOf(FaceStyle.ACTIVITY),
+        // The app's own faces (tools/face/designs.py, assets/faces/).
+        "Neon Pulse" to setOf(FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
+        "Classic Ivory" to setOf(FaceStyle.ANALOG),
+        "Midnight Gold" to setOf(FaceStyle.ANALOG, FaceStyle.MINIMAL),
+        "Sunset Card" to setOf(FaceStyle.BIG_DIGITS, FaceStyle.MINIMAL),
+        "Terminal" to setOf(FaceStyle.ACTIVITY, FaceStyle.MINIMAL),
+        "Activity Rings" to setOf(FaceStyle.ACTIVITY),
+        "Bold Split" to setOf(FaceStyle.BIG_DIGITS),
+        "Ocean Sport" to setOf(FaceStyle.ANALOG, FaceStyle.ACTIVITY),
+        "Paper" to setOf(FaceStyle.MINIMAL, FaceStyle.BIG_DIGITS),
+        "Pixel Arcade" to setOf(FaceStyle.BIG_DIGITS, FaceStyle.ACTIVITY),
     )
 
     fun of(name: String): Set<FaceStyle> {

@@ -56,7 +56,7 @@ import com.corewatch.companion.face.MarketFaces
 
 /**
  * The Watch face tab: the faces this watch accepts (market faces, see [MarketFaces]). Tap one to install it,
- * Import to add more. The watch refuses faces made by the app, so there is no editor here.
+ * Import to add more. The app's own faces are made on a computer by tools/face/designs.py and shipped in assets.
  */
 @Composable
 fun WatchFaceScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
@@ -183,7 +183,8 @@ fun WatchFaceScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
             title = { Text("Adding faces") },
             text = {
                 Text(
-                    "This watch only shows faces from the watch maker's face market.\n\n" +
+                    "The app comes with its own faces plus faces from the watch maker's face market. " +
+                        "To add a market face from OnWear Pro:\n\n" +
                         "1. In OnWear Pro, open the face market and sync a face to the watch. OnWear saves it as \"ota.bin\" in " +
                         "Android/data/com.linwear.top/files/Download/ (it overwrites it with each new face).\n" +
                         "2. Copy that file somewhere you can reach, for example with your phone's file manager or a computer " +

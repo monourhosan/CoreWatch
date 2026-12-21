@@ -9,8 +9,9 @@ import java.io.File
 
 /**
  * A library of ready-made "market" watch faces (UI_v2.1 DFU images, the files OnWear Pro downloads from its face
- * market). This watch only shows faces that carry the vendor's integrity code, so these are the faces it can
- * install. Files are kept in the app's private storage (files/market_faces/).
+ * market), plus the app's own faces in the same format (assets/faces/). The watch checks a SHA-256 image hash
+ * ([UiDial.seal]), not a signature, so any correctly built file installs. Files are kept in the app's private
+ * storage (files/market_faces/).
  */
 class MarketFaces(private val context: Context) {
 
@@ -19,6 +20,7 @@ class MarketFaces(private val context: Context) {
     private val dir = File(context.filesDir, "market_faces").apply { mkdirs() }
 
     fun list(): List<Face> {
+        importBundled()
         importFromAppFolder()
         return dir.listFiles { f -> f.isFile && f.name.endsWith(".bin") }.orEmpty()
             .sortedBy { it.lastModified() }
@@ -35,6 +37,19 @@ class MarketFaces(private val context: Context) {
 
     fun delete(face: Face) {
         face.file.delete()
+    }
+
+    /**
+     * The app's own faces (assets/faces/, made by tools/face/designs.py) are copied into the library once per
+     * [BUNDLE_VERSION], so a face the user deletes stays deleted until the bundle changes.
+     */
+    private fun importBundled() {
+        val marker = File(dir, ".bundled_v$BUNDLE_VERSION")
+        if (marker.exists()) return
+        context.assets.list("faces").orEmpty().filter { it.endsWith(".bin") }.forEach { n ->
+            runCatching { add(context.assets.open("faces/$n").use { it.readBytes() }, n.removeSuffix(".bin")) }
+        }
+        marker.createNewFile()
     }
 
     /** Market faces copied into the app's own external folder (for example with adb) are picked up too. */
@@ -68,6 +83,7 @@ class MarketFaces(private val context: Context) {
 
     companion object {
         private const val UI = 2560
+        private const val BUNDLE_VERSION = 1
 
         fun isMarketFace(b: ByteArray): Boolean =
             RealtekDfu.isDfuImage(b) && b.size > UI + 64 &&
@@ -131,7 +147,7 @@ class MarketFaces(private val context: Context) {
                 out[p + 1] = out[p + 1].toInt().inv().toByte()
                 p += 2
             }
-            return out
+            return UiDial.seal(out)
         }
     }
 }
