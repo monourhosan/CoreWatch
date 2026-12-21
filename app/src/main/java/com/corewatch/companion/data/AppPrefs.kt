@@ -56,6 +56,19 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("fav_faces", "").orEmpty().split('\n').filter { it.isNotBlank() }.toSet()
         set(value) = prefs.edit().putString("fav_faces", value.joinToString("\n")).apply()
 
+    /** Personal details used by the sleep report. 0 / 0f means "not set". */
+    var ageYears: Int
+        get() = prefs.getInt("age_years", 0)
+        set(value) = prefs.edit().putInt("age_years", value).apply()
+
+    var heightCm: Float
+        get() = prefs.getFloat("height_cm", 0f)
+        set(value) = prefs.edit().putFloat("height_cm", value).apply()
+
+    var weightKg: Float
+        get() = prefs.getFloat("weight_kg", 0f)
+        set(value) = prefs.edit().putFloat("weight_kg", value).apply()
+
     var stepsCleanupDone: Boolean
         get() = prefs.getBoolean("steps_cleanup_v1", false)
         set(value) = prefs.edit().putBoolean("steps_cleanup_v1", value).apply()

@@ -18,6 +18,10 @@ new chat. Start a new chat with: *"Read README.md in D:\All App\watch and contin
 
 ## Status (22 Dec 2026)
 
+**22 Dec: sleep report v2 (from reading 12 days of the watch's data).** Findings: bedtimes can vary a lot, this watch reports far more deep sleep and less REM than the textbook ranges (13-23% / 20-25%), it can store short fragments as nights, and night heart rate comes about every 10 min. Changes: sessions < 3 h are fragments, not nights; new *Sleep regularity* factor (15 pts, SD of bed/wake over the last 7 nights); deep/REM (8 pts each) are judged against the textbook range widened to the user's own average from earlier nights; night HR also compared with the user's usual night HR; weights now duration 30, efficiency 15, regularity 15, continuity 10, deep 8, REM 8, HR 7, SpO2 7. New 7-night bar chart (score, bedtime, goal line) and *Patterns* card (swings, short nights, weekly debt, active-day vs quiet-day score once 2+ nights each).
+
+**22 Dec: sleep report.** Health > *Last night's sleep report* (`SleepReportPage.kt`, analysis in `sleep/SleepAnalysis.kt`). Scores the newest non-nap night 0-100 from duration (30, vs age range 7-9 h etc.), efficiency (20), deep (15), REM (15), continuity = wakings + time to fall asleep (10), night heart-rate dip vs the 14 h before bed (5) and night SpO2 (5); parts without data are left out. Also shows hypnogram, stage bars, comparison with the previous 7 nights, bedtime shift, late-workout and low-steps hints, tailored tips, BMI note. Age/height/weight are entered on the page (`AppPrefs.ageYears/heightCm/weightKg`, phone only). Reference ranges are from AASM / Sleep Foundation guidance as I know it, not fetched live. This watch probably over-counts deep sleep; the report says so when deep > 35%.
+
 **22 Dec: face preview.** Tapping a face (Face Gallery or My Faces) opens `FacePreviewDialog` - a big mock watch (straps, case, crown) around the face image, with Install / Delete / Cancel. The image is the static preview; live fields (time, steps...) show on the real watch.
 
 **22 Dec (evening): more helpers.** Health: a *Today* card with progress rings (steps vs goal, sleep vs goal, watch battery;

@@ -117,6 +117,10 @@ fun HealthScreen(
             SleepGoalCard(of(ReadingType.SLEEP).filter { !it.isNap }, sleepGoal, vm::setSleepGoalMin)
             SleepCard(allReadings = readings, restingHr = latest(ReadingType.RESTING_HEART_RATE))
         }
+        "sleepreport" -> Page("Last night's sleep", modifier, { page = null }) {
+            val profile by vm.profile.collectAsStateWithLifecycle()
+            SleepReportPage(readings, profile, sleepGoal, vm::setProfile)
+        }
         "steps" -> Page("Steps", modifier, { page = null }) {
             GoalCard("Daily step goal", "%,d".format(stepGoal), "steps", { vm.setStepGoal(stepGoal - 1000) }, { vm.setStepGoal(stepGoal + 1000) },
                 steps?.let { "%d%% of your goal today".format((it * 100.0 / stepGoal).toInt()) })
@@ -206,6 +210,22 @@ fun HealthScreen(
                 { m -> HealthTile(Icons.Filled.Straighten, Teal, "Distance", meters?.let { "%.2f km".format(it / 1000) }, "Today", m) { page = "dist" } },
                 { m -> HealthTile(Icons.Filled.FitnessCenter, Color(0xFF30D158), "Workouts", workouts.size.takeIf { it > 0 }?.toString(), workouts.firstOrNull()?.workout?.name ?: "None yet", m) { page = "workouts" } },
             )
+
+            Card(
+                onClick = { page = "sleepreport" },
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconBadge(Icons.Filled.Bedtime, SleepPurple)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Last night's sleep report", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Score, stages and how to sleep better", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
 
             Card(
                 onClick = { page = "week" },

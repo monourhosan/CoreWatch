@@ -87,6 +87,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val stepGoal = MutableStateFlow(prefs.stepGoal)
     fun setStepGoal(v: Int) { val g = v.coerceIn(1000, 50_000); prefs.stepGoal = g; stepGoal.value = g }
+    val profile = MutableStateFlow(
+        com.corewatch.companion.sleep.Profile(prefs.ageYears, prefs.heightCm, prefs.weightKg),
+    )
+    fun setProfile(p: com.corewatch.companion.sleep.Profile) {
+        prefs.ageYears = p.age; prefs.heightCm = p.heightCm; prefs.weightKg = p.weightKg
+        profile.value = p
+    }
     val sleepGoalMin = MutableStateFlow(prefs.sleepGoalMin)
     fun setSleepGoalMin(v: Int) { val g = v.coerceIn(240, 720); prefs.sleepGoalMin = g; sleepGoalMin.value = g }
 
