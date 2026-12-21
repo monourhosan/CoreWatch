@@ -16,7 +16,23 @@ new chat. Start a new chat with: *"Read README.md in D:\All App\watch and contin
 
 ---
 
-## Status (19 Dec 2026)
+## Status (21 Dec 2026)
+
+**21 Dec: style filter for faces, and the signing question checked again.** The Watch face tab now has filter
+chips (All · Analog · Big digits · Activity & health · Minimal, with counts). The 18 faces are tagged by hand from
+their previews in `face/FaceStyles.kt`; an imported face with an unknown name is guessed from words in its name.
+Checked on the phone. Three new findings, all negative for custom faces:
+- OnWear's `CRC32Checksum.checksumOnlineDialData` only checks the UI_v2.1 footer's u32 at footer+12, and in
+  market files that value is the build time (same as +60 in the UI block), not a CRC. It is not the watch's check.
+- The 264 bytes before [884:916] are all FF. This fits Realtek's image header: an empty RSA public-key slot
+  (256 + 4 bytes) followed by the 32-byte hash/signature slot. An exhaustive SHA-256 search on "Green Analog"
+  (every 4-byte-aligned start 0–2600, every 4-byte end and the exact end, field zeroed / FF / cut out, digest
+  plain / reversed / word-swapped; scratch script, not kept) matched nothing. So it is still treated as a vendor signature.
+- No "switch to installed face N" command exists for this watch. `AT+GDM?` / `AT+SDM:<n>` ("default dial state")
+  and `CPM` (photo mode) exist in OnWear's SDK but are untested here; `isSupportDialSwitch` belongs to the JieLi
+  SDK, not this watch.
+The only way to get more styles is more signed faces from OnWear's market (`api.linwear.top`, account-based), via
+the steps in Next steps 2.
 
 **App redesign (19 Dec):** the Studio tab is gone — this watch can never accept a custom or edited face
 (see the 19 Dec integrity-check findings below), so the only real "design" feature, installing the 18
@@ -82,7 +98,7 @@ these files; market faces come ready-made from its server. See Next steps.
 | Tab | What it does |
 |---|---|
 | **Health** | Watch status and battery; **Sleep** (the hero section — quality estimate, hypnogram, stage totals, heart rate overnight bucketed every 10 min, blood pressure during sleep, honest "no temperature sensor" note, earlier nights); live heart rate; the workout control card (start/pause/resume/stop a sport, find my watch); workouts list; tiles for steps, SpO2, blood pressure, last sleep, calories and distance; and the Health Connect card: grant access, Sync now, and auto-sync. |
-| **Watch face** | Grid of the faces this watch accepts (market faces, with their own previews). Tap one → Install (about 15 s, the watch restarts into it) or Delete. **Import** adds face files; ⓘ explains how to get them from OnWear Pro. Shows install progress. |
+| **Watch face** | Grid of the faces this watch accepts (market faces, with their own previews), with style filter chips (21 Dec). Tap one → Install (about 15 s, the watch restarts into it) or Delete. **Import** adds face files; ⓘ explains how to get them from OnWear Pro. Shows install progress. |
 | **Device** | MAC address, connect, device info, Bluetooth services, a packet log, and a raw-bytes sender. |
 
 ### Placeholders and what stays live on the watch
@@ -166,6 +182,7 @@ connects: unlock the phone, open the app, then tap the watch.
 | `face/WatchFaceRenderer.kt` | Draws a face, shared by the preview and PNG export |
 | `face/DialBuilder.kt` | (Research/debug only) turns a face model into a watch file. It splits live fields from static text and renders glyphs. |
 | `face/UiDial.kt` | **UI_v2.1 face file (market format) — what this watch shows.** Built by `DialBuilder` for chip type 0 |
+| `face/FaceStyles.kt` | Style groups (Analog, Big digits, Activity & health, Minimal) for the Watch face tab's filter chips |
 | `face/MarketFaces.kt` | Library of imported market faces (files/market_faces/), validation, preview decoding |
 | `ble/RealtekDfu.kt` | Realtek silent GATT DFU (AES-256, buffer check) that installs UI_v2.1 faces. Started by `FissionProtocol.uploadWatchFace` when the file is an MP image |
 | `face/FissionDial.kt` | Classic Fission face file (03F0). This watch accepts the transfer but never shows the face |

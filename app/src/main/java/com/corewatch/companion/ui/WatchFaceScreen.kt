@@ -5,6 +5,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.corewatch.companion.face.FaceStyle
+import com.corewatch.companion.face.FaceStyles
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +64,7 @@ fun WatchFaceScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     val uploading by vm.faceUploadProgress.collectAsStateWithLifecycle()
     var chosen by remember { mutableStateOf<MarketFaces.Face?>(null) }
     var showHelp by remember { mutableStateOf(false) }
+    var style by rememberSaveable { mutableStateOf(FaceStyle.ALL) }
     LaunchedEffect(Unit) { vm.refreshMarketFaces() }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         vm.importMarketFaces(uris)
@@ -88,6 +95,23 @@ fun WatchFaceScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                     }
                 }
                 uploading?.let { LinearProgressIndicator(progress = { it / 100f }, modifier = Modifier.fillMaxWidth()) }
+                if (faces.isNotEmpty()) {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FaceStyle.entries.forEach { s ->
+                            val count = faces.count { s in FaceStyles.of(it.name) }
+                            if (count > 0) {
+                                FilterChip(
+                                    selected = style == s,
+                                    onClick = { style = s },
+                                    label = { Text("${s.label} · $count") },
+                                )
+                            }
+                        }
+                    }
+                }
                 if (faces.isEmpty()) {
                     Text(
                         "No faces yet. Tap ⓘ to see how to add faces from OnWear Pro's face market.",
@@ -97,7 +121,7 @@ fun WatchFaceScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                 }
             }
         }
-        items(faces, key = { it.file.name }) { f ->
+        items(faces.filter { style in FaceStyles.of(it.name) }, key = { it.file.name }) { f ->
             Column(
                 Modifier.clickable(enabled = uploading == null) { chosen = f },
                 horizontalAlignment = Alignment.CenterHorizontally,
