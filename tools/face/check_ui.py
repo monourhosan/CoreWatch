@@ -1,6 +1,6 @@
 """check_ui.py face.bin out.png [HH MM weekday(0=Sun) day month]
 Checks a UI_v2.1 DFU face file the way the watch would read it and renders it at a given time."""
-import struct, sys, zlib
+import hashlib, struct, sys, zlib
 
 f = sys.argv[1]; outp = sys.argv[2]
 hh, mm, wd, dd, mo = (int(x) for x in (sys.argv[3:8] if len(sys.argv) >= 8 else (10, 8, 4, 18, 12)))
@@ -37,9 +37,11 @@ hs, ds = struct.unpack_from('<II', b, U + 52)
 ok(hs == 64 + 4 * n, 'header size')
 offs = list(struct.unpack_from('<%dI' % n, b, U + 64))
 ok(offs[0] == hs, 'first offset')
-ok(ds == L - 18 - U - hs, 'data size %d vs %d' % (ds, L - 18 - U - hs))
-ok(b[L - 18:L - 10] == b'UI_v2.1\0' and b[L - 2:] == b'\xff\xff', 'footer')
-ends = offs[1:] + [L - 18 - U]
+E = U + hs + ds  # end of the images: a 16-byte footer follows, then FF up to a multiple of 4 bytes
+ok(b[E:E + 8] == b'UI_v2.1\0' and set(b[E + 16:]) <= {0xFF} and L - E - 16 < 4, 'footer')
+ok(L % 4 == 0, 'size is not a multiple of 4')
+ok(b[884:916] == hashlib.sha256(b[524:884] + b[1172:]).digest(), 'image hash')
+ends = offs[1:] + [E - U]
 imgs = [b[U + offs[k]:U + ends[k]] for k in range(n)]
 
 def decode(data, w, h, raw):
@@ -62,7 +64,7 @@ for i in range(16):
     idx = struct.unpack_from('<I', b, o + 12)[0]; icon = struct.unpack_from('<H', b, o + 16)[0]
     sp, em = b[T + 780 + 2 * i], b[T + 781 + 2 * i]
     if w and h:
-        els.append((sp, em, x, y, w, h, idx, icon, b[o + 19]))
+        els.append((sp, em, x, y, w, h, idx, icon, b[o + 19], b[o + 40]))
 print('elements:', [(hex(e[0]), e[1], 'xy', e[2], e[3], 'wh', e[4], e[5], 'idx', e[6], 'icon', e[7], 'comp', e[8]) for e in els])
 canvas = [0] * (240 * 280)
 def blit(px, x, y, w, h):
@@ -70,16 +72,25 @@ def blit(px, x, y, w, h):
     for r in range(h):
         for c in range(w):
             if 0 <= x + c < 240 and 0 <= y + r < 280: canvas[(y + r) * 240 + x + c] = px[r * w + c]
-for (sp, em, x, y, w, h, idx, icon, comp) in els:
+DATA = {11: '72', 127: '88888', 128: '888', 129: '8', 17: '100'}  # widest usual values
+for (sp, em, x, y, w, h, idx, icon, comp, al) in els:
+    if em == 6:  # hand: one raw picture, checked but not drawn
+        decode(imgs[idx], w, h, True); continue
+    if sp in DATA and em == 2:
+        for k in range(14): decode(imgs[idx + k], w, h, False)
+        s = DATA[sp]; x -= (0, w * len(s) // 2, w * len(s))[al]
+        for j, ch in enumerate(s): blit(decode(imgs[idx + int(ch)], w, h, False), x + j * w, y, w, h)
+        continue
     if sp == 0xFF:  # background, or a fixed image (em 1)
         blit(decode(imgs[idx], w, h, not comp), x, y, w, h); continue
-    if sp not in (1, 2, 3, 4, 7):  # other live fields (AM/PM 6/9, heart rate 0x0B, steps 0x7F, ...): first image only
-        blit(decode(imgs[idx], w, h, False), x, y, w, h); continue
+    if sp not in (1, 2, 3, 4, 5, 7):  # by-value images (AM/PM, Bluetooth, battery): all checked, last one drawn
+        for k in range({19: 11}.get(sp, 2)): px = decode(imgs[idx + k], w, h, False)
+        blit(px, x, y, w, h); continue
     if sp == 7:
         for k in range(14): decode(imgs[idx + k], w, h, False)
         blit(decode(imgs[idx + 7 + wd], w, h, False), x, y, w, h); continue
     for k in range(10): decode(imgs[idx + k], w, h, False)
-    v = {3: hh, 4: mm, 2: dd, 1: mo}[sp]
+    v = {3: hh, 4: mm, 5: 36, 2: dd, 1: mo}[sp]; x -= (0, w, 2 * w)[al]
     for j, dgt in enumerate((v // 10, v % 10)):
         blit(decode(imgs[idx + dgt], w, h, False), x + j * w, y, w, h)
 def png(path, w, h, px):

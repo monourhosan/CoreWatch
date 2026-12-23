@@ -18,7 +18,10 @@ object FacePreviews {
     /** Width / height of the previews of this watch's faces (160 x 187), used until the picture is there. */
     const val ASPECT = 160f / 187f
 
-    private val cache = LruCache<MarketFaces.Face, ImageBitmap>(150)
+    /** More than the library holds: with fewer, scrolling the gallery kept decoding the same pictures again. */
+    private const val CAPACITY = 400
+
+    private val cache = LruCache<MarketFaces.Face, ImageBitmap>(CAPACITY)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val decoder = Dispatchers.IO.limitedParallelism(3)
@@ -29,6 +32,9 @@ object FacePreviews {
         cached(face) ?: runCatching { MarketFaces.preview(face.file).asImageBitmap() }.getOrNull()?.also { cache.put(face, it) }
     }
 }
+
+/** Decodes the pictures of [faces] one by one ahead of time, so the gallery scrolls without empty frames. */
+suspend fun FacePreviews.warm(faces: List<MarketFaces.Face>) = faces.forEach { load(it) }
 
 /** The picture of [face], or null while it is still being decoded. */
 @Composable

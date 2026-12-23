@@ -33,14 +33,19 @@ def wk(fnt, fg, bg, upper=True):
     names = WEEK_CN + [n if upper else n.title() for n in WEEK_EN]
     fonts = [cn] * 7 + [fnt] * 7
     boxes = [f.getbbox(n) for f, n in zip(fonts, names)]
-    cw = max(b[2] - b[0] for b in boxes) + 2
-    ch = max(b[3] - b[1] for b in boxes) + 2
+    cw, ch = (v + 2 for v in week_cell(cn, fnt, names[7:]))
     out = []
     for f, n, b in zip(fonts, names, boxes):
         im = Image.new('RGB', (cw, ch), bg)
-        ImageDraw.Draw(im).text(((cw - (b[2] - b[0])) / 2 - b[0], (ch - (b[3] - b[1])) / 2 - b[1]), n, font=f, fill=fg)
+        # Whole pixels in y: at a half pixel Pillow cuts off the top row of the letters.
+        ImageDraw.Draw(im).text(((cw - (b[2] - b[0])) / 2 - b[0], (ch - (b[3] - b[1])) // 2 - b[1]), n, font=f, fill=fg)
         out.append(im)
     return Glyphs(out)
+
+
+def trim(g, n):
+    """The same images without n empty columns on each side."""
+    return Glyphs([im.crop((n, 0, im.width - n, im.height)) for im in g.images])
 
 
 def ampm_g(fnt, fg, bg):
@@ -213,7 +218,7 @@ def lunar(t):
             digits(STEPS, 20, 30, tg(DATA, vfont(t['ui'], 15), t['a1'], BLACK)),
             digits(HEART, 220, 30, tg(DATA, vfont(t['ui'], 15), t['a1'], BLACK), align=RIGHT),
             by_value(BATTERY, 14, 250, gauge_set(40, 22, t['a1'], dim(WHITE, 0.25), BLACK, width=4, dot=False)),
-            by_value(WEEKDAY, 182, 254, wk(vfont(t['ui'], 15), WHITE, BLACK))]
+            by_value(WEEKDAY, 190, 254, trim(wk(vfont(t['ui'], 15), WHITE, BLACK), 8))]      # the full cell ran off the screen
     # second marker: a transparent shaft with a coloured tip that rides the dotted ring
     tip = Image.new('RGB', (12, 96), (0, 0, 0))
     d = ImageDraw.Draw(tip)

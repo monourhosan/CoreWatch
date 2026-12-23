@@ -33,8 +33,18 @@ HEART, STEPS, KCAL, DISTANCE, BATT_PCT = 11, 127, 128, 129, 17
 WEEKDAY, BATTERY, AMPM, BLUETOOTH = 7, 19, 6, 9
 LEFT, CENTER, RIGHT = 0, 1, 2
 
-WEEK_CN = ['å‘¨æ—¥', 'å‘¨ä¸€', 'å‘¨äºŒ', 'å‘¨ä¸‰', 'å‘¨å››', 'å‘¨äº”', 'å‘¨å…­']
+WEEK_CN = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 WEEK_EN = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']
+
+# Until 24 Dec the Chinese names were garbled, 6 or 7 characters long. The older layouts were placed by eye around the
+# wide cells that gave, so the cells keep that size; designs11 sets this to None for tight cells.
+WEEK_ROOM = [n.encode('utf-8').decode('cp1252', 'replace') for n in WEEK_CN]
+
+
+def week_cell(cn_font, en_font, en_names):
+    """Width and height that hold every weekday name (without margin)."""
+    boxes = [cn_font.getbbox(n) for n in WEEK_CN + (WEEK_ROOM or [])] + [en_font.getbbox(n) for n in en_names]
+    return max(b[2] - b[0] for b in boxes), max(b[3] - b[1] for b in boxes)
 
 
 def font(name, size):
@@ -263,14 +273,17 @@ def check_opaque(bg, elements, tol=24):
 
 # ---------------------------------------------------------------- file
 
-def build(bg, elements, path, when=None):
+def build(bg, elements, path, when=None, pack_bg=False):
     when = int(when or time.time())
     assert len(elements) <= 15, 'at most 15 elements besides the background'
+    # All market faces store the hands as hour, minute, second. With the seconds first the watch left out the hour hand.
+    order = [e.show for e in elements if e.mode == 6]
+    assert order == sorted(order), 'hands must be in the order hour, minute, second'
     bg = bg.convert('RGB')
     assert bg.size == (W, H)
     preview = render(bg, elements).resize(PREVIEW, Image.LANCZOS)
 
-    images = [compressed(preview), raw(bg)]
+    images = [compressed(preview), compressed(bg) if pack_bg else raw(bg)]
     first = []
     seen = {}
     for e in elements:
@@ -313,7 +326,7 @@ def build(bg, elements, path, when=None):
         t[780 + 2 * i] = show
         t[781 + 2 * i] = mode
 
-    entry(0, 0, 0, W, H, 1, 0, 0, 0xFF, 1)
+    entry(0, 0, 0, W, H, 1, 0, 1 if pack_bg else 0, 0xFF, 1)
     for i, e in enumerate(elements):
         gw, gh = e.glyphs.size
         entry(i + 1, e.x, e.y, gw, gh, first[i], e.icon, 0 if e.mode == 6 else 1, e.show, e.mode, e.align,

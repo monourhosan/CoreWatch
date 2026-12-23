@@ -18,6 +18,79 @@ new chat. Start a new chat with: *"Read README.md in D:\All App\watch and contin
 
 ## Status (23 Dec 2026)
 
+**24 Dec: Chinese weekday names repaired in all generated faces.** They had been garbled (wrong encoding in `facelib.py`) since 21 Dec; only
+visible with the watch set to Chinese. 129 faces rebuilt from source and compared image by image with the old files: 123 differ only in
+those names, 6 (Field Instrument, Minimal Line, Tall Bronze, Tall Numerals, World Bronze, World Ring) also got back the cut-off top row
+of the English weekday. Lunar Gold / Ring: the weekday cell ran 6 px off the screen, now trimmed. The old layouts were placed around the wide cells of the garbled names, so `facelib.WEEK_ROOM` keeps that cell
+size. App: `BUNDLE_VERSION` 15 with the new `NEW_SINCE`; an update now also refreshes faces that are in the library (same place in the
+gallery) and still leaves deleted ones deleted (`FaceLists.toCopy`, unit tested). With new faces: raise `BUNDLE_VERSION`, set
+`NEW_SINCE` to it and fill `NEW_FACES`; with only rebuilt faces: raise `BUNDLE_VERSION` alone.
+A face that is already on the watch keeps the old names until it is installed again.
+**24 Dec: 16 live variants of those 8 faces.** `tools/face/designs11.py`, two per photo: Duo Live Coral / Lime, Orbit Live Cyan / Amber,
+Cloud Live Pink / Mint, Garden Live Candy / Night, Pansy Live Blue / Peach, Meadow Live Sun / Ice, Poppy Live Gold / Violet, Daisy Live
+Pink / White. Heart rate, steps, battery and weekday + day on all; kcal on the flowers; seconds in digits on Orbit and Daisy, as a hand
+on the flowers. The flowers carry the numbers on petals or in their centres (hands pass over them); the cloud's face changes with the
+battery (asleep to 20-29 %, laughing from 70 %). `BUNDLE_VERSION` 14, 187 faces in the picker. Not yet looked at on the watch.
+**24 Dec: 8 more faces that follow the user's photos.** `tools/face/designs10.py`, compared side by side with the photos: Duo Blue
+(stacked block numerals), Orbit Dials (number rings, minutes in a pill), Cloud Buddy (little cloud), Garden Red, Garden Violet,
+Pansy Violet, Poppy Red, Daisy Green (cut-paper flowers traced by hand as shapes, real hour, minute and seconds hands).
+Differences: Duo Blue has two equally wide digits (both digits of a number share one cell size, the photo has narrow tens and wide
+ones); the number rings of Orbit Dials do not turn; its circles show kcal, heart rate and battery %. `BUNDLE_VERSION` 13, 171 faces
+in the picker. Not yet looked at on the watch.
+**24 Dec: Face Gallery redesigned.** `ui/WatchFaceScreen.kt` and the new `ui/FaceSheet.kt` (replaces FacePreviewDialog, also used
+by My Faces). Title, search and filter chips stay in place while the grid scrolls; chips All / New / Favorites / styles; newest
+faces first (`face/FaceLists.kt`, unit tested); search takes names, colours and styles in any order; the star is under the
+picture. A face opens in a bottom sheet: swipe sideways through the same list, "Same design, other colours" (names that differ
+only in the last word), one big button (Connect watch / Install on watch / progress), delete asks first. Pictures: the memory
+held 150 while the library had 163, so scrolling decoded them again; it now holds 400 and `FacePreviews.warm` loads them ahead.
+**24 Dec: 14 all-live variants of the photo faces.** `tools/face/designs9.py`, two per photo: Live 1 Mint / Coral, Live 2 Blue /
+Orange, Live 3 Green / Violet, Live 4 Red / Gold, Live 5 Yellow / Cyan, Live 6 Lime / Pink, Live 7 Sky / Rose. No made-up numbers:
+the photos' weather, song, appointment and graph are replaced by heart rate, steps, kcal, battery, seconds, AM/PM, date.
+Distance and Bluetooth left out (still unconfirmed). Live 4: the ring is the battery, the number in it the heart rate.
+Live 6: the seconds are a hand image that is empty except for its tip, so a dot runs round the edge (not tried on the watch yet);
+its right arc is decoration. `BUNDLE_VERSION` 12, 163 faces in the picker. Not yet looked at on the watch.
+**24 Dec: 7 faces that follow the photos closely.** The user asked for the 7 photos of designs7 to be matched "100%".
+`tools/face/designs8.py`: Photo 1 Cream ... Photo 7 Rose, same places, sizes and colours, compared side by side with the photos.
+Live: time on all; weekday, date, heart rate, steps, battery, seconds where the photo has such a field. Fixed pictures because
+the watch has no such data: weather, UV, music, heart-rate graph, appointment, activity line. Differences: day/month as numbers,
+hour always two digits, plain stroke instead of the sports maker's logo, fonts close but not the same. Whether the watch can
+draw a month by name or an hour without the 0 (mode 4 with show 1 or 3) has never been tried.
+`BUNDLE_VERSION` 11, 149 faces in the picker. Not yet looked at on the watch.
+**24 Dec (just after midnight): 21 more faces, white and neon.** From 7 more photos, in `tools/face/designs7.py`. The user asked for
+white text first and then bright neon with bold numerals, all on black. Layouts: Tower (very tall numerals), Frame (ticks round
+the edge, bar chart that shows the battery), Globe (leaning numerals on a wire globe), Column (tall numerals over three dials,
+running seconds), Corner (dial top right, data strip), Sprint (largest leaning numerals), Poster (huge hour, small minute). Each
+comes in White and two neon versions. The maker's logo in the photos was left out on purpose. 85-191 KB each.
+`BUNDLE_VERSION` 10; `NEW_FACES` is now a list, and the gallery shows new faces in that order. The picker shows 142 faces.
+Not yet looked at on the watch.
+**23 Dec (late night): 21 more faces on black (7 layouts x 3 themes).** From 7 photos the user sent, in
+`tools/face/designs6.py`; the first theme of each keeps the photo's colours. Solar Teal / Wine / Violet (sun arc in the
+middle, battery arc on top), Scale Blue / Ember / Lime (three scales inside each other), Summit Pink / Aqua / Gold (marked
+ring, seconds arrow round a small heart-rate dial), Dots White / Amber / Cyan (numerals of dots, squares, diamonds), Depth
+Aqua / Coral / Volt (two filled cards), Twin Navy / Forest / Violet (two-colour ring), Stripe Rainbow / Ocean / Neon (nested
+stripes, hands only). Sun arc, compass marks, coloured arcs and the two-colour ring are fixed art. 72-156 KB each.
+`BUNDLE_VERSION` 9, the picker shows 121 faces. Not yet looked at on the watch.
+**23 Dec (night): 5 faces on black that install faster.** The user sent 5 screenshots and asked for each on a dark
+background with another dial colour, font or style. `tools/face/designs5.py`: Pilot Ice (big numerals, analog), Moon Month
+Gold (30-day ring of moon phases, serif time), Chrono Mint (coloured ring, sub-dials for battery, heart rate and a running
+seconds hand), World Plum (24 cities next to their standard-time UTC offset), Rail Amber (rails round the edge, the lower
+right one is the battery; steps, heart rate, seconds, kcal). The moon ring and the city ring are fixed art.
+- **Compressed background** (`build(..., pack_bg=True)`, +19 = 1 on the background entry): 60-122 KB per face instead of
+  178-226 KB. Several market faces do the same, also with hands (Blue Hands, Green Analog, Analog Activity). The 5 faces
+  pass `check_ui.py`. Chrono Mint was installed from the app the same night: the watch accepted it and restarted 14 s after
+  the tap, and was connected again after 31 s. That is hardly less than the 15 s noted for a 244 KB market face, so the
+  file size is not what takes most of the time. The user saw the minute
+  and seconds hands but **no hour hand**: that file stored the hands as second, hour, minute. All market faces store them as
+  hour, minute, second; Chrono Mint was rebuilt that way and `facelib.build` now refuses another order. **The user confirmed the hour hand is
+  back**, so the order matters.
+- Corner fields stay inside a 42-pixel corner radius (a safe guess, the watch does not report its radius).
+- `check_ui.py` now knows hands, alignment, data fields, the padded footer and the image hash.
+- `BUNDLE_VERSION` 8 at that point, and an update from the version before only adds the faces in `NEW_FACES`, so deleted faces stay
+  deleted. Update both when faces are added. The picker shows 100 faces.
+- **Two more themes of each layout** (same file, `FACES` now holds 5 layouts x 3 themes, all on black): Pilot Lime / Rose, Moon
+  Month Silver / Jade, Chrono Sun / Sky, World Forest / Cobalt, Rail Ocean / Candy. Not yet looked at on the watch.
+- `wkd` in `designs4.py` drew weekdays at half-pixel heights, which cut off the top row of letters in some fonts. Fixed;
+  World Plum was rebuilt. The older faces from `designs4.py` were not rebuilt and may still show it.
 **23 Dec (later): faster sync, times on every reading, "not worn", tabs keep their place.**
 - **Quick and full syncs:** once a day (from 00:30, or when the last sync is too old) a sync asks for everything, as before.
   The syncs in between only ask for what is new since the last complete one, with some overlap: 2 hours for the
@@ -608,7 +681,7 @@ answers are notifications `[10][opcode][status 1=ok][data]`:
 `python -X utf8 designs.py <out dir>` (run from `tools/face`) builds every face in `FACES` as `<name>.bin` + a full-size
 render `<name>.png` + `sheet.png`, and warns when a live field's glyph background differs from the face behind it
 (battery icons always warn: their border is the outline; ignore). Copy the `.bin` files to `app/src/main/assets/faces/`,
-add the names to `face/FaceStyles.kt`, raise `MarketFaces.BUNDLE_VERSION`. Single file to the watch: adb push it into the
+add the names to `face/FaceStyles.kt`, raise `MarketFaces.BUNDLE_VERSION`, set `NEW_SINCE` to it and list them in `NEW_FACES`. Single file to the watch: adb push it into the
 app's external files folder and `--es face_file <name>`.
 
 `facelib.py` copies the market layout: header [0:1536] from `template_header.bin` (a market face's, lengths patched at

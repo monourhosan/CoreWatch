@@ -25,7 +25,7 @@ class MarketFaces(private val context: Context) {
         importFromAppFolder()
         return dir.listFiles { f -> f.isFile && f.name.endsWith(".bin") }.orEmpty()
             .map { f -> Face(f, f.nameWithoutExtension, f.length(), f.lastModified()) }
-            .sortedBy { it.modified }
+            .let { FaceLists.newestFirst(it, NEW_FACES) }
     }
 
     /** Copies a face file picked by the user. Returns its name, or throws with a readable reason. */
@@ -41,17 +41,28 @@ class MarketFaces(private val context: Context) {
     }
 
     /**
-     * The app's own faces (assets/faces/, made by tools/face/designs.py) are copied into the library once per
-     * [BUNDLE_VERSION], so a face the user deletes stays deleted until the bundle changes.
+     * The app's own faces (assets/faces/, made by tools/face/designs*.py) are copied into the library once per
+     * [BUNDLE_VERSION]. [FaceLists.toCopy] decides which: a face the user deleted stays deleted, and a rebuilt face
+     * replaces the copy that is there and keeps its place in the gallery.
      */
     private fun importBundled() {
         val marker = File(dir, ".bundled_v$BUNDLE_VERSION")
         if (marker.exists()) return
-        // Written by name, so a rebuilt face replaces the old copy instead of being added a second time.
-        context.assets.list("faces").orEmpty().filter { it.endsWith(".bin") }.forEach { n ->
+        val lastVersion = (BUNDLE_VERSION - 1 downTo 1).firstOrNull { File(dir, ".bundled_v$it").exists() }
+        val bundled = context.assets.list("faces").orEmpty().filter { it.endsWith(".bin") }.map { it.removeSuffix(".bin") }
+        val present = dir.list().orEmpty().map { it.removeSuffix(".bin") }.toSet()
+        val names = FaceLists.toCopy(bundled, present, lastVersion, NEW_SINCE, NEW_FACES)
+        // The gallery goes by file time (FaceLists), so each added face gets its own second to keep this order.
+        val first = System.currentTimeMillis() - names.size * 1000L
+        names.forEachIndexed { i, n ->
             runCatching {
-                val bytes = context.assets.open("faces/$n").use { it.readBytes() }
-                if (isMarketFace(bytes)) File(dir, n).writeBytes(bytes)
+                val bytes = context.assets.open("faces/$n.bin").use { it.readBytes() }
+                val file = File(dir, "$n.bin")
+                val time = if (file.exists()) file.lastModified() else first + i * 1000L
+                if (!isMarketFace(bytes) || (file.exists() && file.readBytes().contentEquals(bytes))) return@runCatching
+                // Written beside the old copy and then swapped, so an interrupted update never leaves half a face.
+                val temp = File(dir, "$n.tmp").apply { writeBytes(bytes); setLastModified(time) }
+                if (!temp.renameTo(file)) temp.delete()
             }
         }
         marker.createNewFile()
@@ -88,7 +99,22 @@ class MarketFaces(private val context: Context) {
 
     companion object {
         private const val UI = 2560
-        private const val BUNDLE_VERSION = 4
+        /** Raise by 1 whenever anything in assets/faces/ changes. */
+        private const val BUNDLE_VERSION = 15
+
+        /** The [BUNDLE_VERSION] that brought [NEW_FACES]. It stays when a later version only rebuilds faces. */
+        private const val NEW_SINCE = 14
+
+        /** The newest faces, in the order the gallery shows them. */
+        private val NEW_FACES = listOf(
+            "Duo Live Coral", "Orbit Live Cyan", "Cloud Live Pink", "Garden Live Candy",
+            "Pansy Live Blue", "Meadow Live Sun", "Poppy Live Gold", "Daisy Live Pink",
+            "Duo Live Lime", "Orbit Live Amber", "Cloud Live Mint", "Garden Live Night",
+            "Pansy Live Peach", "Meadow Live Ice", "Poppy Live Violet", "Daisy Live White",
+        )
+
+        /** True for the faces that came with the latest version of the app. */
+        fun isNew(name: String) = name in NEW_FACES
 
         fun isMarketFace(b: ByteArray): Boolean =
             RealtekDfu.isDfuImage(b) && b.size > UI + 64 &&

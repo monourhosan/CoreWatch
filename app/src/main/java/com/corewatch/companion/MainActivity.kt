@@ -218,7 +218,13 @@ class MainActivity : ComponentActivity() {
                                 goHome = goHome,
                                 onHome = onHome,
                             )
-                            1 -> WatchFaceScreen(vm = vm, modifier = m, goHome = goHome, onHome = onHome)
+                            1 -> WatchFaceScreen(
+                                vm = vm,
+                                modifier = m,
+                                onConnect = { withBluetooth { vm.connectWatch() } },
+                                goHome = goHome,
+                                onHome = onHome,
+                            )
                             else -> HealthScreen(
                                 vm = vm,
                                 modifier = m,

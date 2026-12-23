@@ -14,7 +14,9 @@ import com.corewatch.companion.face.DefaultFaces
 import com.corewatch.companion.face.DialBuilder
 import com.corewatch.companion.face.FaceData
 import com.corewatch.companion.face.FaceElement
+import com.corewatch.companion.face.FacePreviews
 import com.corewatch.companion.face.MarketFaces
+import com.corewatch.companion.face.warm
 import com.corewatch.companion.face.WatchFace
 import com.corewatch.companion.face.WatchFaceRenderer
 import com.corewatch.companion.face.WatchFaceStore
@@ -387,7 +389,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshMarketFaces() {
         viewModelScope.launch {
-            marketFaces.value = withContext(Dispatchers.IO) { marketStore.list() }
+            val list = withContext(Dispatchers.IO) { marketStore.list() }
+            marketFaces.value = list
+            FacePreviews.warm(list)
         }
     }
 

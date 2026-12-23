@@ -46,12 +46,12 @@ def wkd(spec, size, fg, bg, upper=True):
     names = WEEK_CN + [n if upper else n.title() for n in WEEK_EN]
     fonts = [cn] * 7 + [fnt] * 7
     boxes = [f.getbbox(n) for f, n in zip(fonts, names)]
-    cw = max(b[2] - b[0] for b in boxes) + 2
-    ch = max(b[3] - b[1] for b in boxes) + 2
+    cw, ch = (v + 2 for v in week_cell(cn, fnt, names[7:]))
     out = []
     for f, n, b in zip(fonts, names, boxes):
         im = Image.new('RGB', (cw, ch), bg)
-        ImageDraw.Draw(im).text(((cw - (b[2] - b[0])) / 2 - b[0], (ch - (b[3] - b[1])) / 2 - b[1]), n, font=f, fill=fg)
+        # Whole pixels in y: at a half pixel Pillow cuts off the top row of the letters.
+        ImageDraw.Draw(im).text(((cw - (b[2] - b[0])) / 2 - b[0], (ch - (b[3] - b[1])) // 2 - b[1]), n, font=f, fill=fg)
         out.append(im)
     return Glyphs(out)
 

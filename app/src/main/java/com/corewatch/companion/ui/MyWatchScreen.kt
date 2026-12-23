@@ -156,7 +156,7 @@ private fun Home(
     var query by rememberSaveable { mutableStateOf("") }
     var editing by rememberSaveable { mutableStateOf(false) }
     var showWatches by remember { mutableStateOf(false) }
-    var chosen by remember { mutableStateOf<MarketFaces.Face?>(null) }
+    var chosen by remember { mutableStateOf<OpenFace?>(null) }
 
     val myFaces = remember(myNames, faces) { myNames.mapNotNull { n -> faces.firstOrNull { it.name == n } } }
     val reminders by vm.reminders.collectAsStateWithLifecycle()
@@ -279,7 +279,7 @@ private fun Home(
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     myFaces.forEach { f ->
                         Column(
-                            Modifier.width(112.dp).clickable(enabled = uploading == null && !editing) { chosen = f },
+                            Modifier.width(112.dp).clickable(enabled = uploading == null && !editing) { chosen = OpenFace(myFaces, myFaces.indexOf(f)) },
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Box {
@@ -343,11 +343,13 @@ private fun Home(
         )
     }
     chosen?.let { f ->
-        FacePreviewDialog(
-            face = f,
-            installLabel = "Put on watch again",
-            onInstall = { vm.installMarketFace(f); chosen = null },
+        FaceSheet(
+            vm, f,
+            allFaces = faces,
+            onConnect = { withBluetooth { vm.connectWatch() } },
+            onOpen = { chosen = it },
             onDismiss = { chosen = null },
+            canDelete = false,
         )
     }
 }
@@ -360,26 +362,18 @@ private fun GlanceStat(label: String, value: String) {
     }
 }
 
+/** Outer shape of a face preview. */
+internal val FaceFrame = RoundedCornerShape(24.dp)
+private val FacePicture = RoundedCornerShape(20.dp)
+
 /** A face preview in a rounded "watch bezel" frame. */
 @Composable
 fun FaceThumb(face: MarketFaces.Face, modifier: Modifier = Modifier) {
     val bmp = rememberFacePreview(face)
-    val frame = RoundedCornerShape(26.dp)
-    Box(
-        modifier
-            .clip(frame)
-            .border(3.dp, MaterialTheme.colorScheme.outline, frame)
-            .background(Color.Black)
-            .padding(3.dp),
-    ) {
-        if (bmp != null) {
-            Image(
-                bmp, face.name,
-                Modifier.fillMaxWidth().aspectRatio(bmp.width.toFloat() / bmp.height).clip(RoundedCornerShape(22.dp)),
-            )
-        } else {
-            Box(Modifier.fillMaxWidth().aspectRatio(FacePreviews.ASPECT))
-        }
+    // One clip only: it is drawn for every face in the gallery.
+    Box(modifier.background(Color.Black, FaceFrame).border(2.dp, MaterialTheme.colorScheme.outline, FaceFrame).padding(4.dp)) {
+        val picture = Modifier.fillMaxWidth().aspectRatio(FacePreviews.ASPECT)
+        if (bmp != null) Image(bmp, face.name, picture.clip(FacePicture)) else Box(picture)
     }
 }
 
