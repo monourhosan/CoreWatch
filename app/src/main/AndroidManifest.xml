@@ -20,6 +20,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Pick up the watch link again after the phone restarts -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Health Connect: data this app writes -->
     <uses-permission android:name="android.permission.health.WRITE_HEART_RATE" />
@@ -38,6 +40,7 @@
     </queries>
 
     <application
+        android:name=".CoreWatchApp"
         android:allowBackup="true"
         android:icon="@drawable/ic_launcher"
         android:roundIcon="@drawable/ic_launcher"
@@ -59,6 +62,19 @@
             android:name=".ble.WatchLinkService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <receiver
+            android:name=".ble.WatchLinkService$Restart"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".reminders.Reminders$Bedtime"
+            android:exported="false" />
 
         <!-- Shown by Health Connect when the user asks why this app wants access (Android 13 and lower) -->
         <activity

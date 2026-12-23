@@ -78,11 +78,64 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("hc_layout_v2", false)
         set(value) = prefs.edit().putBoolean("hc_layout_v2", value).apply()
 
-    /** Set once sleep sessions have been rewritten to Health Connect with the sleep-report title and notes. */
-    var hcSleepReportDone: Boolean
-        get() = prefs.getBoolean("hc_sleep_report", false)
-        set(value) = prefs.edit().putBoolean("hc_sleep_report", value).apply()
+    /**
+     * Set once sleep sessions have been rewritten to Health Connect with the sleep report as title and notes. (Version 2:
+     * without the "fell asleep in N min" of the first one, which the watch never measured.)
+     */
+    var hcSleepReportV2Done: Boolean
+        get() = prefs.getBoolean("hc_sleep_report_v2", false)
+        set(value) = prefs.edit().putBoolean("hc_sleep_report_v2", value).apply()
 
+    // ---- link and sync ----
+
+    /** False after the user pressed Disconnect: then nothing connects until they press Connect or open the app again. */
+    var linkWanted: Boolean
+        get() = prefs.getBoolean("link_wanted", true)
+        set(value) = prefs.edit().putBoolean("link_wanted", value).apply()
+
+    /** The watch's Bluetooth address type from the last scan (BluetoothDevice.ADDRESS_TYPE_*), -1 = not known yet. */
+    var addressType: Int
+        get() = prefs.getInt("address_type", -1)
+        set(value) = prefs.edit().putInt("address_type", value).apply()
+
+    /** Start time of the last sync in which the watch answered everything and all of it was stored (epoch ms). */
+    var lastCompleteSync: Long
+        get() = prefs.getLong("last_complete_sync", 0L)
+        set(value) = prefs.edit().putLong("last_complete_sync", value).apply()
+
+    // ---- reminders ----
+
+    var remindMorning: Boolean
+        get() = prefs.getBoolean("remind_morning", true)
+        set(value) = prefs.edit().putBoolean("remind_morning", value).apply()
+
+    var remindBattery: Boolean
+        get() = prefs.getBoolean("remind_battery", true)
+        set(value) = prefs.edit().putBoolean("remind_battery", value).apply()
+
+    var remindBedtime: Boolean
+        get() = prefs.getBoolean("remind_bedtime", false)
+        set(value) = prefs.edit().putBoolean("remind_bedtime", value).apply()
+
+    /** When the user wants to get up, in minutes after midnight. */
+    var wakeMinute: Int
+        get() = prefs.getInt("wake_minute", 7 * 60)
+        set(value) = prefs.edit().putInt("wake_minute", value).apply()
+
+    /** Id of the last night the morning summary was shown for. */
+    var lastNightShown: String?
+        get() = prefs.getString("last_night_shown", null)
+        set(value) = prefs.edit().putString("last_night_shown", value).apply()
+
+    /** The low-battery reminder was shown and the watch has not been charged since. */
+    var batteryWarned: Boolean
+        get() = prefs.getBoolean("battery_warned", false)
+        set(value) = prefs.edit().putBoolean("battery_warned", value).apply()
+
+    /** The watch's last known battery level, for the bedtime reminder (-1 = unknown). */
+    var lastBattery: Int
+        get() = prefs.getInt("last_battery", -1)
+        set(value) = prefs.edit().putInt("last_battery", value).apply()
     companion object {
         /** XINJI-C1 / CORE C1, firmware V0.05 4150, UI 4150-01 */
         const val DEFAULT_WATCH_ADDRESS = "AA:BB:CC:DD:EE:FF"

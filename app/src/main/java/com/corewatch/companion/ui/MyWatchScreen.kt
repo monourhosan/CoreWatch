@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.MonitorHeart
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
@@ -60,7 +61,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -71,7 +71,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.corewatch.companion.AppViewModel
 import com.corewatch.companion.ble.ConnState
 import com.corewatch.companion.data.ReadingType
+import com.corewatch.companion.face.FacePreviews
 import com.corewatch.companion.face.MarketFaces
+import com.corewatch.companion.face.rememberFacePreview
 
 private class SettingRow(
     val title: String,
@@ -99,6 +101,7 @@ fun MyWatchScreen(
     when (page) {
         "clock" -> Page("Clock", modifier, { page = null }) { ClockPage(vm) }
         "workout" -> Page("Workout", modifier, { page = null }) { WorkoutPage(vm) }
+        "reminders" -> Page("Reminders", modifier, { page = null }) { RemindersPage(vm) }
         "appearance" -> Page("Appearance", modifier, { page = null }) { AppearancePage(vm) }
         "general" -> Page("General", modifier, { page = null }, scroll = false) {
             DeviceScreen(vm = vm, withBluetooth = withBluetooth, showTitle = false)
@@ -121,6 +124,7 @@ private fun Home(
     val state by vm.ble.state.collectAsStateWithLifecycle()
     val name by vm.ble.connectedName.collectAsStateWithLifecycle()
     val battery by vm.battery.collectAsStateWithLifecycle()
+    val syncedAt by vm.watchSyncedAt.collectAsStateWithLifecycle()
     val faces by vm.marketFaces.collectAsStateWithLifecycle()
     val myNames by vm.myFaces.collectAsStateWithLifecycle()
     val uploading by vm.faceUploadProgress.collectAsStateWithLifecycle()
@@ -138,15 +142,18 @@ private fun Home(
     var showWatches by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<MarketFaces.Face?>(null) }
 
-    val myFaces = myNames.mapNotNull { n -> faces.firstOrNull { it.name == n } }
+    val myFaces = remember(myNames, faces) { myNames.mapNotNull { n -> faces.firstOrNull { it.name == n } } }
+    val reminders by vm.reminders.collectAsStateWithLifecycle()
 
     val clock = SettingRow("Clock", if (twelve) "12-hour AM/PM" else "24-hour", Icons.Filled.AccessTime, Color(0xFF8E8E93)) { open("clock") }
     val find = SettingRow("Find My Watch", "Makes the watch buzz", Icons.Filled.NotificationsActive, Color(0xFFFF453A)) { vm.findWatch() }
     val workout = SettingRow("Workout", "Start, pause and stop on the watch", Icons.Filled.FitnessCenter, Color(0xFF30D158)) { open("workout") }
     val health = SettingRow("Health", "Heart rate, sleep, steps and Health Connect", Icons.Filled.MonitorHeart, Color(0xFFFF375F)) { onOpenHealth() }
+    val remindersOn = listOfNotNull("morning summary".takeIf { reminders.morning }, "watch battery".takeIf { reminders.battery }, "bedtime".takeIf { reminders.bedtime })
+    val remind = SettingRow("Reminders", remindersOn.joinToString().replaceFirstChar { it.uppercase() }.ifEmpty { "Off" }, Icons.Filled.Notifications, Color(0xFFFF9F0A)) { open("reminders") }
     val look = SettingRow("Appearance", when (mode) { 1 -> "Light"; 2 -> "Dark"; else -> "Follows the phone" }, Icons.Filled.Brightness6, Color(0xFF0A84FF)) { open("appearance") }
     val general = SettingRow("General", "Connection, device info and packet log", Icons.Filled.Settings, Color(0xFF8E8E93)) { open("general") }
-    val groups = listOf(listOf(clock, find, workout), listOf(health, look, general))
+    val groups = listOf(listOf(clock, find, workout), listOf(health, remind, look, general))
 
     Column(
         modifier
@@ -183,9 +190,9 @@ private fun Home(
         Column {
             Text(name ?: "CORE C1", fontSize = 34.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (state == ConnState.CONNECTED) { PulsingDot(Teal, size = 7.dp); Spacer(Modifier.width(6.dp)) }
+                if (state == ConnState.CONNECTED) { StatusDot(Teal, size = 7.dp); Spacer(Modifier.width(6.dp)) }
                 Text(
-                    state.label + (battery?.let { " · Battery $it%" } ?: ""),
+                    if (state == ConnState.WAITING) "Waiting for the watch · tap it to wake it" else state.label + (battery?.let { " · Battery $it%" } ?: ""),
                     color = if (state == ConnState.CONNECTED) Teal else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -202,7 +209,7 @@ private fun Home(
                     GlanceStat("Battery", battery?.let { "$it%" } ?: "--")
                     GlanceStat("Steps today", summary?.steps?.let { "%,d".format(it) } ?: "--")
                     GlanceStat("Heart", liveHr?.let { "$it bpm" } ?: "--")
-                    GlanceStat("Synced", if (hc.lastSync == 0L) "never" else android.text.format.DateUtils.getRelativeTimeSpanString(hc.lastSync, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS, android.text.format.DateUtils.FORMAT_ABBREV_RELATIVE).toString())
+                    GlanceStat("Synced", if (syncedAt == 0L) "never" else android.text.format.DateUtils.getRelativeTimeSpanString(syncedAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS, android.text.format.DateUtils.FORMAT_ABBREV_RELATIVE).toString())
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     androidx.compose.material3.FilledTonalButton(
@@ -303,6 +310,11 @@ private fun Home(
             confirmButton = {
                 if (state == ConnState.CONNECTED || state == ConnState.CONNECTING) {
                     TextButton(onClick = { vm.disconnectWatch(); showWatches = false }) { Text("Disconnect") }
+                } else if (state == ConnState.WAITING) {
+                    Row {
+                        TextButton(onClick = { vm.disconnectWatch(); showWatches = false }) { Text("Stop waiting") }
+                        TextButton(onClick = { showWatches = false; vm.connectWatch() }) { Text("Search now") }
+                    }
                 } else {
                     TextButton(onClick = { showWatches = false; withBluetooth { vm.connectWatch() } }) { Text("Connect") }
                 }
@@ -331,7 +343,7 @@ private fun GlanceStat(label: String, value: String) {
 /** A face preview in a rounded "watch bezel" frame. */
 @Composable
 fun FaceThumb(face: MarketFaces.Face, modifier: Modifier = Modifier) {
-    val bmp = face.preview
+    val bmp = rememberFacePreview(face)
     val frame = RoundedCornerShape(26.dp)
     Box(
         modifier
@@ -342,11 +354,11 @@ fun FaceThumb(face: MarketFaces.Face, modifier: Modifier = Modifier) {
     ) {
         if (bmp != null) {
             Image(
-                bmp.asImageBitmap(), face.name,
+                bmp, face.name,
                 Modifier.fillMaxWidth().aspectRatio(bmp.width.toFloat() / bmp.height).clip(RoundedCornerShape(22.dp)),
             )
         } else {
-            Box(Modifier.fillMaxWidth().height(120.dp))
+            Box(Modifier.fillMaxWidth().aspectRatio(FacePreviews.ASPECT))
         }
     }
 }
@@ -447,7 +459,7 @@ private fun WorkoutPage(vm: AppViewModel) {
     val state by vm.ble.state.collectAsStateWithLifecycle()
     val sportState by vm.sportState.collectAsStateWithLifecycle()
     val sport by vm.activeSport.collectAsStateWithLifecycle()
-    val readings by vm.repo.readings.collectAsStateWithLifecycle()
+    val readings by vm.repo.data.collectAsStateWithLifecycle()
     WatchControlCard(
         connected = state == ConnState.CONNECTED,
         state = sportState,
@@ -460,5 +472,5 @@ private fun WorkoutPage(vm: AppViewModel) {
         onRefresh = vm::refreshWorkoutState,
         onFind = vm::findWatch,
     )
-    WorkoutsCard(readings.filter { it.type == ReadingType.EXERCISE })
+    WorkoutsCard(readings.of(ReadingType.EXERCISE))
 }

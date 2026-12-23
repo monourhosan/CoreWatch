@@ -2,8 +2,6 @@ package com.corewatch.companion.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -17,7 +15,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -49,9 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -75,6 +70,14 @@ fun WatchFaceScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
     var onlyFav by rememberSaveable { mutableStateOf(false) }
     val favorites by vm.favoriteFaces.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refreshMarketFaces() }
+    // Worked out again only when something in it changed, not on every redraw.
+    val styles = remember(faces) { FaceStyle.entries.map { s -> s to faces.count { s in FaceStyles.of(it.name) } }.filter { it.second > 0 } }
+    val shown = remember(faces, style, onlyFav, favorites, search) {
+        faces.filter {
+            style in FaceStyles.of(it.name) && (!onlyFav || it.name in favorites) &&
+                (search.isBlank() || it.name.contains(search.trim(), ignoreCase = true))
+        }
+    }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         vm.importMarketFaces(uris)
     }
@@ -125,15 +128,12 @@ fun WatchFaceScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                                 label = { Text("★ Favorites · ${favorites.size}") },
                             )
                         }
-                        FaceStyle.entries.forEach { s ->
-                            val count = faces.count { s in FaceStyles.of(it.name) }
-                            if (count > 0) {
-                                FilterChip(
-                                    selected = style == s,
-                                    onClick = { style = s },
-                                    label = { Text("${s.label} · $count") },
-                                )
-                            }
+                        styles.forEach { (s, count) ->
+                            FilterChip(
+                                selected = style == s,
+                                onClick = { style = s },
+                                label = { Text("${s.label} · $count") },
+                            )
                         }
                     }
                 }
@@ -146,13 +146,7 @@ fun WatchFaceScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                 }
             }
         }
-        items(
-            faces.filter {
-                style in FaceStyles.of(it.name) && (!onlyFav || it.name in favorites) &&
-                    (search.isBlank() || it.name.contains(search.trim(), ignoreCase = true))
-            },
-            key = { it.file.name },
-        ) { f ->
+        items(shown, key = { it.file.name }, contentType = { "face" }) { f ->
             Column(
                 Modifier.clickable(enabled = uploading == null) { chosen = f },
                 horizontalAlignment = Alignment.CenterHorizontally,

@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Watch
-import androidx.compose.material3.Icon
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -27,10 +26,10 @@ import com.corewatch.companion.ui.TabItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -40,7 +39,6 @@ import androidx.health.connect.client.PermissionController
 import com.corewatch.companion.ble.hexToBytesOrNull
 import com.corewatch.companion.ui.CoreWatchTheme
 import com.corewatch.companion.ui.HealthScreen
-import com.corewatch.companion.ui.DeviceScreen
 import com.corewatch.companion.ui.WatchFaceScreen
 
 class MainActivity : ComponentActivity() {
@@ -49,6 +47,9 @@ class MainActivity : ComponentActivity() {
     private val transparent = android.graphics.Color.TRANSPARENT
 
     private var afterBluetoothReady: (() -> Unit)? = null
+
+    /** The Health page a tapped reminder wants to open. */
+    private var requestedPage by mutableStateOf<String?>(null)
 
     private val blePermissions: Array<String> =
         if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
@@ -108,6 +109,16 @@ class MainActivity : ComponentActivity() {
             val receiver = object : android.content.BroadcastReceiver() {
                 override fun onReceive(c: android.content.Context, i: Intent) {
                     if (i.getBooleanExtra("health_sync", false)) { vm.syncHealth(); return }
+                    // adb ... --es reminder morning|battery|bedtime: shows that reminder now, to see how it looks.
+                    i.getStringExtra("reminder")?.let { kind ->
+                        val r = vm.hub.reminders
+                        when (kind) {
+                            "battery" -> r.showBattery(20)
+                            "bedtime" -> r.showBedtime()
+                            "morning" -> com.corewatch.companion.sleep.SleepAnalysis.lastNight(vm.repo.data.value.all)?.let(vm.hub::analyse)?.let(r::showMorning)
+                        }
+                        return
+                    }
                     if (i.getBooleanExtra("probe", false)) { vm.ble.protocol.probe(); return }
                     // adb ... --es big 0118 [--ei days 30]: one read-only big-data request, reply in the log.
                     i.getStringExtra("big")?.toIntOrNull(16)?.let {
@@ -157,9 +168,10 @@ class MainActivity : ComponentActivity() {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
 
-        // Try to reconnect to the watch on launch if we already have permission.
+        // Link to the watch on launch if we already have permission.
         val hasPerms = blePermissions.all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
-        if (hasPerms && vm.ble.isBluetoothOn && savedInstanceState == null) vm.connectWatch()
+        if (hasPerms && savedInstanceState == null) vm.connectWatch()
+        if (savedInstanceState == null) requestedPage = intent.getStringExtra(EXTRA_PAGE)
 
         setContent {
             val mode by vm.themeMode.collectAsStateWithLifecycle()
@@ -172,6 +184,7 @@ class MainActivity : ComponentActivity() {
             }
             CoreWatchTheme(dark) {
                 var tab by rememberSaveable { mutableIntStateOf(0) }
+                LaunchedEffect(requestedPage) { if (requestedPage != null) tab = 2 }
                 val snackbar = remember { SnackbarHostState() }
                 LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
                 val tabs = remember {
@@ -201,6 +214,8 @@ class MainActivity : ComponentActivity() {
                             modifier = m,
                             onConnect = { withBluetooth { vm.connectWatch() } },
                             onRequestHealthAccess = ::requestHealthAccess,
+                            openPage = requestedPage,
+                            onPageOpened = { requestedPage = null },
                         )
                     }
                 }
@@ -208,8 +223,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(EXTRA_PAGE)?.let { requestedPage = it }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // The app is on screen: look for the watch once more if it is still missing.
+        vm.hub.resumeLink()
+    }
+
     override fun onResume() {
         super.onResume()
         vm.refreshHealth()
+    }
+
+    companion object {
+        /** Intent extra: the Health page to open (used by reminders). */
+        const val EXTRA_PAGE = "page"
     }
 }

@@ -1,4 +1,4 @@
-﻿import java.util.Properties
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -15,8 +15,8 @@ android {
         applicationId = "com.corewatch.companion"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         // The watch maker's DFU key is not stored in the repo: put `dfu.key=<64 hex chars>` in local.properties.
         val props = Properties().apply {
             rootProject.file("local.properties").takeIf { it.exists() }?.reader()?.use { load(it) }
@@ -25,8 +25,12 @@ android {
     }
 
     buildTypes {
+        // The build for everyday use: optimised, and several times faster than the debug build. It is signed with this
+        // computer's debug key, so it installs over a debug build (and back) without losing the app's data.
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
@@ -41,6 +45,9 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
     }
 }
 
@@ -63,4 +70,6 @@ dependencies {
 
     // Health Connect (the data store Google's health apps read from)
     implementation("androidx.health.connect:connect-client:1.1.0-rc01")
+
+    testImplementation("junit:junit:4.13.2")
 }

@@ -60,7 +60,6 @@ class SleepReport(
     val asleepMin: Int,
     val awakeMin: Int,
     val efficiency: Int,
-    val latencyMin: Int?,
     val awakenings: Int?,
     val deepMin: Int,
     val lightMin: Int,
@@ -185,12 +184,11 @@ object SleepAnalysis {
         val awake = if (hasStages) awakeSegs else (inBed - asleep).coerceAtLeast(0)
         val efficiency = (asleep * 100.0 / (asleep + awake).coerceAtLeast(1)).roundToInt().coerceAtMost(100)
 
-        var latency: Int? = null
+        // The watch starts a night when it notices sleep, so how long falling asleep took isn't known and isn't scored.
         var awakenings: Int? = null
         if (hasStages) {
             val firstSleep = segs.indexOfFirst { it.stage != SleepStage.AWAKE }
             val lastSleep = segs.indexOfLast { it.stage != SleepStage.AWAKE }
-            latency = segs.take(firstSleep.coerceAtLeast(0)).sumOf { it.minutes }.toInt()
             awakenings = segs.withIndex().count { (i, s) -> s.stage == SleepStage.AWAKE && i > firstSleep && i < lastSleep && s.minutes >= 2 }
         }
 
@@ -241,9 +239,9 @@ object SleepAnalysis {
         run {
             val p = interp(efficiency.toDouble(), 50.0 to 0.0, 75.0 to 6.0, 85.0 to 12.0, 90.0 to 15.0)
             val why = when {
-                efficiency >= 90 -> "Almost all the time you spent in bed was real sleep. That is the sign of a consolidated night."
+                efficiency >= 90 -> "Once asleep you were hardly awake again. That is the sign of a consolidated night."
                 efficiency >= 85 -> "This is the accepted threshold for good sleep efficiency (85% or more)."
-                else -> "You were awake for ${hm(awake)} while in bed. Below 85% usually means trouble falling asleep, long night wakings, or spending too long in bed."
+                else -> "You were awake for ${hm(awake)} between falling asleep and getting up. Below 85% usually means long or many night wakings."
             }
             factors += Factor("Sleep efficiency", p, 15.0, "$efficiency%", "85% or more", verdict(p, 15.0), why)
         }
@@ -303,16 +301,13 @@ object SleepAnalysis {
                 } + remNote,
             )
             val aw = awakenings ?: 0
-            val lat = latency ?: 0
-            val penalty = ((aw - 1).coerceAtLeast(0) * 1.0).coerceAtMost(5.0) + interp(lat.toDouble(), 20.0 to 0.0, 45.0 to 5.0)
-            val pc = (10.0 - penalty).coerceAtLeast(0.0)
+            // 0-1 wakings are normal; four or more count as poor sleep for an adult.
+            val pc = interp(aw.toDouble(), 1.0 to 10.0, 4.0 to 5.0, 8.0 to 0.0)
             factors += Factor(
-                "Continuity", pc, 10.0, "$aw waking${if (aw == 1) "" else "s"} · fell asleep in $lat min", "0–1 wakings, under 20 min to fall asleep", verdict(pc, 10.0),
+                "Continuity", pc, 10.0, "$aw waking${if (aw == 1) "" else "s"}", "0–1 wakings", verdict(pc, 10.0),
                 when {
-                    pc >= 8 -> "You fell asleep quickly and stayed asleep. That is what good sleep looks like."
-                    lat > 20 && aw > 1 -> "It took a while to fall asleep and the night was broken up. Racing thoughts, light, noise, caffeine or screen use before bed are the usual causes."
-                    lat > 20 -> "It took you more than 20 minutes to fall asleep. A calmer wind-down and a cooler, darker room usually shorten this."
-                    else -> "You woke more than once during the night. Noise, light, a warm room, alcohol or needing the toilet are common causes."
+                    aw <= 1 -> "You stayed asleep almost the whole night. That is what good sleep looks like."
+                    else -> "You woke $aw times during the night. Noise, light, a warm room, alcohol or needing the toilet are common causes."
                 },
             )
         }
@@ -404,7 +399,7 @@ object SleepAnalysis {
         if (dur.verdict != Verdict.GOOD) improve += "Aim for at least ${fmtRange(range).substringBefore('–')} hours. Move your bedtime 15 minutes earlier every few nights until you reach it, and keep your wake time fixed."
         factors.firstOrNull { it.name == "Sleep regularity" && it.verdict != Verdict.GOOD }?.let {
             val target = usualBed?.let { u -> " Your recent average is ${clockOfMinutes(u)}; pick a bedtime near it, even for weekends" } ?: " Pick one bedtime"
-            improve += "This is the biggest win for you.$target, and keep it within 30 minutes. Set a phone alarm 45 minutes before it as a wind-down reminder. A fixed wake-up time anchors everything else."
+            improve += "A steady bedtime would help you most.$target, and keep it within 30 minutes. The bedtime reminder (My Watch > Reminders) can tell you when to wind down. A fixed wake-up time anchors everything else."
         }
         if (efficiency < 85) improve += "Only go to bed when sleepy, and if you are awake for more than about 20 minutes get up, do something calm in dim light and return when drowsy. This trains your bed to mean sleep."
         factors.firstOrNull { it.name == "Deep sleep" && it.verdict != Verdict.GOOD }?.let {
@@ -449,8 +444,8 @@ object SleepAnalysis {
         val best = factors.maxByOrNull { it.points / it.max }
         val worst = factors.minByOrNull { it.points / it.max }
         val summary = buildString {
-            append("You went to bed around ${clock(start)} and woke around ${clock(end)}, ${hm(inBed)} in bed. ")
-            append("You were asleep for ${hm(asleep)}")
+            append("The watch recorded sleep from ${clock(start)} to ${clock(end)}. ")
+            append("You were asleep for ${hm(asleep)} of those ${hm(inBed)}")
             append(if (asleep / 60.0 in range) ", within the recommended ${fmtRange(range)} hours. " else if (asleep / 60.0 < range.start) ", which is short of the recommended ${fmtRange(range)} hours. " else ". ")
             append("Efficiency was $efficiency%. ")
             if (hasStages) append("Deep sleep ${hm(deep)}, REM ${hm(rem)}, light ${hm(light)}. ")
@@ -461,7 +456,7 @@ object SleepAnalysis {
         }
 
         return SleepReport(
-            night, title, "$score / 100", summary, score, start, end, inBed, asleep, awake, efficiency, latency, awakenings,
+            night, title, "$score / 100", summary, score, start, end, inBed, asleep, awake, efficiency, awakenings,
             deep, light, rem, hasStages, segs, factors, well, improve,
             nightHrAvg?.roundToInt(), nightHrMin?.roundToInt(), dip?.roundToInt(), spoAvg?.roundToInt(), spoMin?.roundToInt(),
             prior.size, recentAvg, shift, range, debt, notes, history, weekDebt, patterns,

@@ -45,6 +45,8 @@ data class TodaySummary(
 class FissionProtocol(
     private val loadBindKey: () -> String? = { null },
     private val saveBindKey: (String) -> Unit = {},
+    /** When the last sync that got every answer started (epoch ms, 0 = never). Decides how far back to ask. */
+    private val lastCompleteSync: () -> Long = { 0L },
 ) : WatchProtocol {
     override val name = "Fission (OnWear Pro)"
 
@@ -56,9 +58,13 @@ class FissionProtocol(
     private var bound = false
 
     // Big-data request queue: one request in flight at a time.
-    private data class BigRequest(val cmd: Int, val begin: Long?, val end: Long?)
+    private data class BigRequest(val cmd: Int, val begin: Long?, val end: Long?, val retry: Boolean = false)
     private val queue = ArrayDeque<BigRequest>()
     private var inFlight: BigRequest? = null
+
+    // The running sync: which of its requests are still open, and whether one of them was never answered.
+    private val syncOpen = mutableSetOf<Int>()
+    private var syncMissed = false
 
     // Reply being assembled.
     private var replyCmd = 0
@@ -75,6 +81,7 @@ class FissionProtocol(
         handshakeDone = false
         bound = false
         queue.clear()
+        syncOpen.clear()
         inFlight = null
         at("AT+MTU?")
         // If the watch never answers the MTU query, carry on anyway.
@@ -88,7 +95,9 @@ class FissionProtocol(
         connected = false
         handshakeDone = false
         queue.clear()
+        syncOpen.clear()
         inFlight = null
+        replyLength = 0
         handler.removeCallbacksAndMessages(null)
     }
 
@@ -143,19 +152,22 @@ class FissionProtocol(
         lastSyncStart = nowMs
         at("AT+GBS?")
         val now = nowMs / 1000
-        // Whole local days, so the steps day-total can be turned into per-interval counts.
-        // The first sync after the app starts reaches back a week; later ones only to yesterday.
-        val daysBack = if (fullHistoryDone) 1L else 7L
+        // Whole local days, so the steps day-total can be turned into per-interval counts. Everything since the last
+        // complete sync is asked for again, so days without the phone nearby leave no gap (the watch keeps a week).
+        val daysBack = SyncRange.daysBack(lastCompleteSync(), nowMs, ZoneId.systemDefault())
         val from = LocalDate.now().minusDays(daysBack).atStartOfDay(ZoneId.systemDefault()).toEpochSecond()
-        fullHistoryDone = true
+        link.log("Sync: asking for the last $daysBack day${if (daysBack == 1L) "" else "s"} and today")
         // Screen size and chip type, needed to build watch faces.
         if (screenInfo == null) enqueue(BigRequest(CMD_HARDWARE_INFO, null, null))
+        syncMissed = false
+        syncOpen.clear()
+        syncOpen += SYNC_COMMANDS
         enqueue(BigRequest(CMD_MEASURE_INFO, null, null))
         enqueue(BigRequest(CMD_HEART_RATE_RECORD, from, now))
         enqueue(BigRequest(CMD_STEPS_RECORD, from, now))
         enqueue(BigRequest(CMD_SPO2_RECORD, from, now))
         enqueue(BigRequest(CMD_BLOOD_PRESSURE_RECORD, from, now))
-        // Workouts: the last 30 days (a workout is only a few hundred bytes), plus the day totals as a cross-check.
+        // Workouts: the last 30 days (a workout is only a few hundred bytes), and the final totals of finished days.
         enqueue(BigRequest(CMD_EXERCISE_REPORT, LocalDate.now().minusDays(30).atStartOfDay(ZoneId.systemDefault()).toEpochSecond(), now))
         enqueue(BigRequest(CMD_DAYS_REPORT, from, now))
         // Minute-by-minute heart rate recorded during workouts.
@@ -208,7 +220,6 @@ class FissionProtocol(
     }
 
     private var lastSyncStart = 0L
-    private var fullHistoryDone = false
 
     // ---------------- AT channel ----------------
 
@@ -258,7 +269,10 @@ class FissionProtocol(
         val value = body.substringAfter(':', "")
         when (name) {
             "MTU" -> if (!handshakeDone) finishHandshake(value.takeIf { it.isNotBlank() })
-            "GBS" -> value.substringBefore(',').toIntOrNull()?.let { link.emit(WatchEvent.Battery(it)) }
+            // "<percent>,<1 while charging>"
+            "GBS" -> value.split(',').map { it.trim().toIntOrNull() }.let { p ->
+                p.firstOrNull()?.let { link.emit(WatchEvent.Battery(it, charging = p.getOrNull(1) == 1)) }
+            }
             "GSV" -> link.emit(WatchEvent.Info("Firmware", value))
             "BDQ", "GBK", "CSC", "AUT" -> if (!bound) onBound("$name:$value") else link.log("$name:$value")
             "SUM" -> if (dfuFile != null) onDfuReady(value) else onUploadReady(value)
@@ -301,16 +315,34 @@ class FissionProtocol(
     }
 
     private val requestTimeout = Runnable {
-        inFlight?.let { link.log("No reply to %04X".format(it.cmd)) }
+        val r = inFlight
         inFlight = null
         replyLength = 0
+        if (r != null) {
+            link.log("No reply to %04X%s".format(r.cmd, if (r.retry) " (second try)" else ", asking once more"))
+            if (r.retry) syncPartDone(r.cmd, answered = false) else queue.addFirst(r.copy(retry = true))
+        }
         sendNext()
     }
 
-    private fun requestDone() {
+    /** The reply with command [cmd] is complete. A late one, to a request that already timed out, closes nothing. */
+    private fun requestDone(cmd: Int) {
+        val r = inFlight ?: return
+        if ((cmd and 0x0FFF) != (r.cmd and 0x0FFF)) return
         handler.removeCallbacks(requestTimeout)
         inFlight = null
-        handler.postDelayed({ sendNext() }, 150)
+        syncPartDone(r.cmd, answered = true)
+        handler.postDelayed({ if (inFlight == null) sendNext() }, 150)
+    }
+
+    /** Ticks off one request of the running sync; the last one says whether the sync got everything. */
+    private fun syncPartDone(cmd: Int, answered: Boolean) {
+        if (!syncOpen.remove(cmd)) return
+        if (!answered) syncMissed = true
+        if (syncOpen.isEmpty()) {
+            link.log(if (syncMissed) "Sync finished, but the watch left something out" else "Sync complete in ${System.currentTimeMillis() - lastSyncStart} ms")
+            link.emit(WatchEvent.SyncDone(lastSyncStart, complete = !syncMissed))
+        }
     }
 
     private fun onBigData(b: ByteArray) {
@@ -326,7 +358,7 @@ class FissionProtocol(
             replyIndex = 0
             if (replyLength == 0) {
                 link.log("Reply %04X: no data".format(replyCmd))
-                requestDone()
+                requestDone(replyCmd)
             }
             return
         }
@@ -339,7 +371,7 @@ class FissionProtocol(
             val cmd = replyCmd
             replyLength = 0
             runCatching { decode(cmd, content) }.onFailure { link.log("Decode %04X failed: ${it.message}".format(cmd)) }
-            requestDone()
+            requestDone(cmd)
         }
     }
 
@@ -362,6 +394,7 @@ class FissionProtocol(
     private fun startDfu(file: ByteArray) {
         dfuFile = file
         queue.clear()
+        syncOpen.clear()
         link.log("Watch face: ${file.size} bytes, installing with Realtek DFU")
         link.emit(WatchEvent.FaceUpload(0))
         waitForIdleThenDfu(0)
@@ -446,6 +479,7 @@ class FissionProtocol(
         link.log("Watch face: ${file.size} bytes, ${data.size} to send, ${(data.size + DIAL_BLOCK - 1) / DIAL_BLOCK} blocks")
         upload = Upload(data, if (realtek) CMD_DIAL_BLOCK else CMD_DIAL_BLOCK_PLAIN)
         queue.clear()
+        syncOpen.clear()
         link.emit(WatchEvent.FaceUpload(0))
         waitForIdleThenStart(0)
     }
@@ -687,10 +721,9 @@ class FissionProtocol(
                 }
             }
             // Hand measurements 0x0118, 8 bytes each: [0:4] time (LE), [4] heart rate, [5] SpO2, the rest 0.
-            // A measurement of one kind has the other byte 0. Seen in the 18 Dec dump: 38 records over 13 days,
-            // SpO2 96..99 and HR 66..107; the ones that coincide with history samples agree with them
-            // (e.g. 16 Dec 17:59 SpO2 99, 11 Dec 00:31 SpO2 96 vs 97). Most are NOT in the 0x0180/0x0182 history,
-            // so they are new data. Same ids as the history records, so overlaps merge.
+            // A measurement of one kind has the other byte 0. The ones that coincide with history samples agree with
+            // them, but most are NOT in the 0x0180/0x0182 history, so they are new data. Same ids as the history
+            // records, so overlaps merge.
             CMD_HAND_MEASURE or 0x8000 -> forBlocks(c, 8) { o ->
                 val t = le(c, o, 4)
                 val hr = c[o + 4].toInt() and 0xFF
@@ -703,8 +736,7 @@ class FissionProtocol(
             // Exercise detail 0x0184: blocks of 736 bytes (padded with FF), at most 60 samples per block, one per
             // minute. Header: [0:4] time of first sample, [4:8] workout start, [8:10] interval s (60), [10:12] count,
             // [12:14] record size (12). Record: [0:4] pace s/km (guess), [4:6] kcal/min (guess), [6] heart rate,
-            // rest unknown. Byte 6 is heart rate: 60..145 while walking, 0 once the watch is off the wrist
-            // (the "5 h" workout on 15 Dec has HR for 8 min, then zeros). Only HR is used.
+            // rest unknown. Byte 6 is heart rate, 0 once the watch is off the wrist. Only HR is used.
             CMD_EXERCISE_DETAIL or 0x8000 -> forBlocks(c, 736) { o ->
                 val t0 = le(c, o, 4)
                 val step = le(c, o + 8, 2)
@@ -741,24 +773,17 @@ class FissionProtocol(
                     )
                 }
             }
-            // Days report, 60 bytes per day (OnWear parseDaysReport). Little-endian:
-            //   [0:4] time  [8:12] steps  [12:16] kcal  [16:20] metres  [20] avg HR  [21] max HR  [22] min HR  [23] avg SpO2
-            //   [24:26] sport min  [26:28] intense min  [28:30] deep sleep min  [30:32] light sleep min
-            //   [32] systolic  [33] diastolic  [34:36] eye time  [36] max stress  [37] stress level.
-            // The record is stamped just after midnight and holds the day that just ended (verified 18 Dec: its steps
-            // equal the 0x0181 totals of the previous day on all 5 days, 4 of 5 nights equal 0x0113 deep/light exactly),
-            // so the day is the date 12 h before the stamp.
-            // Only logged: it repeats what the record commands already give, so it serves as a cross-check.
-            CMD_DAYS_REPORT or 0x8000 -> forBlocks(c, 60) { o ->
-                val t = le(c, o, 4)
-                if (t > MIN_EPOCH) link.log(
-                    "Day %s: %d steps, %d kcal, %d m, HR avg/max/min %d/%d/%d, SpO2 %d, BP %d/%d, sleep deep %d light %d min, sport %d min".format(
-                        dayOf(t - 12 * 3600), le(c, o + 8, 4), le(c, o + 12, 4), le(c, o + 16, 4),
-                        c[o + 20].toInt() and 0xFF, c[o + 21].toInt() and 0xFF, c[o + 22].toInt() and 0xFF, c[o + 23].toInt() and 0xFF,
-                        c[o + 32].toInt() and 0xFF, c[o + 33].toInt() and 0xFF,
-                        le(c, o + 28, 2), le(c, o + 30, 2), le(c, o + 24, 2),
+            // Final totals of finished days: calories and distance replace what was known at that day's last sync.
+            CMD_DAYS_REPORT or 0x8000 -> {
+                val zone = ZoneId.systemDefault()
+                val days = DaysReport.parse(c, zone)
+                days.forEach { d ->
+                    link.log(
+                        "Day ${d.day}: ${d.steps} steps, ${d.kcal} kcal, ${d.metres} m, HR avg/max/min ${d.avgHr}/${d.maxHr}/${d.minHr}, " +
+                            "sleep deep ${d.deepMin} light ${d.lightMin} min, sport ${d.sportMin} min",
                     )
-                )
+                }
+                readings += DaysReport.readings(days, LocalDate.now(), zone)
             }
             CMD_SLEEP_RECORD or 0x8000 -> readings += decodeSleep(c)
             // Same layout as one history record (OnWear: parseCurSleepRecord); its version byte says 224 or 824.
@@ -884,6 +909,8 @@ class FissionProtocol(
         val dayStart = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toEpochSecond()
         val now = System.currentTimeMillis() / 1000
         val day = LocalDate.now().toString()
+        // Around midnight the counters still hold yesterday's total for a few minutes (they reset with the 00:10 sample).
+        if (now - dayStart < 15 * 60) return
         val list = mutableListOf<Reading>()
         if (s.calories > 0) list += Reading(id = "kc-$day", type = ReadingType.CALORIES, time = dayStart * 1000, endTime = now * 1000, value = s.calories.toDouble())
         if (s.distanceM > 0) list += Reading(id = "di-$day", type = ReadingType.DISTANCE, time = dayStart * 1000, endTime = now * 1000, value = s.distanceM.toDouble())
@@ -935,6 +962,12 @@ class FissionProtocol(
         const val CMD_STEPS_RECORD = 0x0181
         const val CMD_SPO2_RECORD = 0x0182
         const val CMD_BLOOD_PRESSURE_RECORD = 0x0183
+
+        /** Every health record one sync asks for. Only when all are answered does the next sync start from here. */
+        private val SYNC_COMMANDS = setOf(
+            CMD_MEASURE_INFO, CMD_HEART_RATE_RECORD, CMD_STEPS_RECORD, CMD_SPO2_RECORD, CMD_BLOOD_PRESSURE_RECORD, CMD_EXERCISE_REPORT,
+            CMD_DAYS_REPORT, CMD_EXERCISE_DETAIL, CMD_HAND_MEASURE, CMD_SLEEP_RECORD, CMD_CUR_SLEEP_RECORD,
+        )
 
         // Probe targets (names from OnWear's BigDataCmdID). All are "get" commands.
         /** Need a time range: hand measurement variant 0119 (answered "no data" on this watch). */

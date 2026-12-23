@@ -31,8 +31,11 @@ object GattUuids {
         SOFTWARE_REVISION to "Software",
     )
 
-    /** GAP / GATT housekeeping services we don't need to subscribe to. */
-    val IGNORED_SERVICES: Set<UUID> = setOf(sig("1800"), sig("1801"))
+    /**
+     * Services we don't need to subscribe to: GAP / GATT housekeeping, and HID (the watch as a remote control), which
+     * Android keeps for itself. A subscription to HID is never answered and cost 4 seconds on every connect.
+     */
+    val IGNORED_SERVICES: Set<UUID> = setOf(sig("1800"), sig("1801"), sig("1812"))
 
     fun shortName(uuid: UUID): String {
         val s = uuid.toString()

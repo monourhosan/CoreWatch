@@ -73,8 +73,8 @@ fun DeviceScreen(
             )
             Text("Status: ${state.label}", color = if (state == ConnState.CONNECTED) Teal else MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (state == ConnState.CONNECTED || state == ConnState.CONNECTING || state == ConnState.DISCONNECTED) {
-                    OutlinedButton(onClick = vm::disconnectWatch) { Text("Disconnect") }
+                if (state == ConnState.CONNECTED || state == ConnState.CONNECTING || state == ConnState.WAITING) {
+                    OutlinedButton(onClick = vm::disconnectWatch) { Text(if (state == ConnState.WAITING) "Stop waiting" else "Disconnect") }
                 } else {
                     Button(onClick = {
                         vm.setWatchAddress(addressField)

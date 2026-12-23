@@ -9,31 +9,20 @@ import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.corewatch.companion.ble.ConnState
-import com.corewatch.companion.ble.FissionProtocol
-import com.corewatch.companion.ble.TodaySummary
-import com.corewatch.companion.ble.WatchBleClient
-import com.corewatch.companion.ble.WatchEvent
-import com.corewatch.companion.data.AppPrefs
-import com.corewatch.companion.data.Reading
-import com.corewatch.companion.data.ReadingRepository
 import com.corewatch.companion.data.ReadingType
 import com.corewatch.companion.face.DefaultFaces
 import com.corewatch.companion.face.DialBuilder
 import com.corewatch.companion.face.FaceData
 import com.corewatch.companion.face.FaceElement
+import com.corewatch.companion.face.MarketFaces
 import com.corewatch.companion.face.WatchFace
 import com.corewatch.companion.face.WatchFaceRenderer
 import com.corewatch.companion.face.WatchFaceStore
-import com.corewatch.companion.health.HealthConnectManager
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
-import com.corewatch.companion.ble.WatchLinkService
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -41,37 +30,31 @@ import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
 
-data class HealthState(
-    val availability: HealthConnectManager.Availability = HealthConnectManager.Availability.NOT_SUPPORTED,
-    val grantedCount: Int = 0,
-    val totalCount: Int = 0,
-    val syncing: Boolean = false,
-    val lastSync: Long = 0L,
-    val autoSync: Boolean = true,
-) {
-    val allGranted get() = totalCount > 0 && grantedCount == totalCount
-}
-
+/** What the screens show and the buttons do. The watch link, storage and syncing live in [WatchHub], which outlives the screens. */
 class AppViewModel(app: Application) : AndroidViewModel(app) {
 
-    val prefs = AppPrefs(app)
-    val repo = ReadingRepository(app)
-    val ble = WatchBleClient(app, FissionProtocol(loadBindKey = { prefs.bindKey }, saveBindKey = { prefs.bindKey = it }))
+    val hub = (app as CoreWatchApp).hub
+    private val prefs get() = hub.prefs
+    val repo get() = hub.repo
+    val ble get() = hub.ble
+    val health get() = hub.health
 
-    /** Today's totals straight from the watch. */
-    val todaySummary = MutableStateFlow<TodaySummary?>(null)
+    val todaySummary get() = hub.todaySummary
+    val battery get() = hub.battery
+    val watchSyncedAt get() = hub.watchSyncedAt
+    val liveHeartRate get() = hub.liveHeartRate
+    val healthState: StateFlow<HealthState> get() = hub.healthState
+    val messages: SharedFlow<String> get() = hub.messages
+    private fun say(text: String) = hub.say(text)
 
     /** Watch-face upload progress 0..100 while sending, null otherwise. */
-    val faceUploadProgress = MutableStateFlow<Int?>(null)
-    val health = HealthConnectManager(app)
-    private val faceStore = WatchFaceStore(app)
+    val faceUploadProgress get() = hub.faceUploadProgress
+    private val faceStore by lazy { WatchFaceStore(app) }
 
-    val battery = MutableStateFlow<Int?>(null)
-    val liveHeartRate = MutableStateFlow<Int?>(null)
+    // ---------- Workouts ----------
 
-    /** Workout state on the watch: 0 idle, 1 running, 2 paused; null until the watch has said. */
-    val sportState = MutableStateFlow<Int?>(null)
-    val activeSport = MutableStateFlow(prefs.lastSport)
+    val sportState get() = hub.sportState
+    val activeSport get() = hub.activeSport
 
     fun startWorkout(sport: Int) { prefs.lastSport = sport; activeSport.value = sport; ble.protocol.controlSport(sport, 1) }
     fun pauseWorkout() = ble.protocol.controlSport(activeSport.value, 2)
@@ -80,22 +63,50 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshWorkoutState() = ble.protocol.querySportState()
     fun findWatch() = ble.protocol.findWatch()
 
+    // ---------- Settings ----------
+
     val themeMode = MutableStateFlow(prefs.themeMode)
     fun setThemeMode(mode: Int) { prefs.themeMode = mode; themeMode.value = mode }
 
     val twelveHour = MutableStateFlow(prefs.twelveHour)
+    fun setTimeFormat(twelveHour: Boolean) {
+        prefs.twelveHour = twelveHour; this.twelveHour.value = twelveHour
+        ble.protocol.setTimeFormat(twelveHour)
+        say(if (twelveHour) "Watch set to 12-hour time (AM/PM)" else "Watch set to 24-hour time")
+    }
 
     val stepGoal = MutableStateFlow(prefs.stepGoal)
     fun setStepGoal(v: Int) { val g = v.coerceIn(1000, 50_000); prefs.stepGoal = g; stepGoal.value = g }
-    val profile = MutableStateFlow(
-        com.corewatch.companion.sleep.Profile(prefs.ageYears, prefs.heightCm, prefs.weightKg),
-    )
+
+    val profile get() = hub.profile
     fun setProfile(p: com.corewatch.companion.sleep.Profile) {
         prefs.ageYears = p.age; prefs.heightCm = p.heightCm; prefs.weightKg = p.weightKg
         profile.value = p
     }
-    val sleepGoalMin = MutableStateFlow(prefs.sleepGoalMin)
-    fun setSleepGoalMin(v: Int) { val g = v.coerceIn(240, 720); prefs.sleepGoalMin = g; sleepGoalMin.value = g }
+
+    val sleepGoalMin get() = hub.sleepGoalMin
+    fun setSleepGoalMin(v: Int) {
+        val g = v.coerceIn(240, 720)
+        prefs.sleepGoalMin = g; sleepGoalMin.value = g
+        hub.reminders.scheduleBedtime()
+    }
+
+    // ---------- Reminders ----------
+
+    data class ReminderSettings(val morning: Boolean, val battery: Boolean, val bedtime: Boolean, val wakeMinute: Int)
+
+    private fun readReminders() = ReminderSettings(prefs.remindMorning, prefs.remindBattery, prefs.remindBedtime, prefs.wakeMinute)
+    private val _reminders = MutableStateFlow(readReminders())
+    val reminders: StateFlow<ReminderSettings> = _reminders.asStateFlow()
+
+    fun setReminders(s: ReminderSettings) {
+        prefs.remindMorning = s.morning; prefs.remindBattery = s.battery; prefs.remindBedtime = s.bedtime
+        prefs.wakeMinute = Math.floorMod(s.wakeMinute, 1440)
+        _reminders.value = readReminders()
+        hub.reminders.scheduleBedtime()
+    }
+
+    // ---------- Faces on the watch ----------
 
     val favoriteFaces = MutableStateFlow(prefs.favoriteFaces)
     fun toggleFavoriteFace(name: String) {
@@ -103,16 +114,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         prefs.favoriteFaces = s; favoriteFaces.value = s
     }
 
+    /** Faces installed from the app, newest first. */
+    val myFaces get() = hub.myFaces
+    fun removeMyFace(name: String) = hub.setMyFaces(myFaces.value.filter { it != name })
+
+    // ---------- Export ----------
+
     /** Saves every stored reading as a CSV file in the phone's Downloads folder. */
     fun exportCsv() {
         viewModelScope.launch {
             val msg = withContext(Dispatchers.IO) {
                 runCatching {
-                    val all = repo.readings.value
+                    val all = repo.everything()
                     val fmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
                     fun t(ms: Long) = fmt.format(java.util.Date(ms))
                     val sb = StringBuilder("type,time,value,value2,end_time,details\n")
-                    all.sortedBy { it.time }.forEach { r ->
+                    all.forEach { r ->
                         val details = when {
                             r.workout != null -> "${r.workout.name}; ${r.workout.steps} steps; ${r.workout.kcal} kcal; ${r.workout.meters} m; HR avg ${r.workout.avgHr}"
                             r.segments != null -> r.stageMinutes().entries.joinToString("; ") { "${it.key.label} ${it.value} min" }
@@ -121,132 +138,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         sb.append("${r.type.name},${t(r.time)},${r.value},${r.value2 ?: ""},${r.endTime?.let { t(it) } ?: ""},\"$details\"\n")
                     }
                     val name = "corewatch-health-" + java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(java.util.Date()) + ".csv"
-                    val values = android.content.ContentValues().apply {
-                        put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
-                        put(android.provider.MediaStore.Downloads.MIME_TYPE, "text/csv")
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, name)
+                        put(MediaStore.Downloads.MIME_TYPE, "text/csv")
                     }
                     val resolver = getApplication<Application>().contentResolver
-                    val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("can't create the file")
+                    val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("can't create the file")
                     resolver.openOutputStream(uri)?.use { it.write(sb.toString().toByteArray()) }
                     "Saved ${all.size} readings to Downloads/$name"
                 }.getOrElse { "Export failed: ${it.message}" }
             }
-            _messages.tryEmit(msg)
+            say(msg)
         }
-    }
-
-    /** Faces installed from the app, newest first. */
-    val myFaces = MutableStateFlow(prefs.myFaces)
-    private var pendingFaceName: String? = null
-    private fun addMyFace(name: String) {
-        val list = (listOf(name) + myFaces.value.filter { it != name }).take(12)
-        prefs.myFaces = list; myFaces.value = list
-    }
-    fun removeMyFace(name: String) {
-        val list = myFaces.value.filter { it != name }
-        prefs.myFaces = list; myFaces.value = list
-    }
-
-    fun setTimeFormat(twelveHour: Boolean) {
-        prefs.twelveHour = twelveHour; this.twelveHour.value = twelveHour
-        ble.protocol.setTimeFormat(twelveHour)
-        _messages.tryEmit(if (twelveHour) "Watch set to 12-hour time (AM/PM)" else "Watch set to 24-hour time")
-    }
-
-    private val _health = MutableStateFlow(HealthState(lastSync = prefs.lastSync, autoSync = prefs.autoSync))
-    val healthState: StateFlow<HealthState> = _health.asStateFlow()
-
-    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
-    val messages: SharedFlow<String> = _messages
-
-    val watchAddress = MutableStateFlow(prefs.watchAddress)
-
-    private var lastStoredHr = 0L
-
-    init {
-        // Early test builds stored step counts that were wrong (running totals, and a doubled midnight sample).
-        repo.removeIf { it.type == ReadingType.STEPS && (it.id.startsWith("st-") || it.id.startsWith("sd-")) }
-        viewModelScope.launch {
-            ble.events.collect { e ->
-                when (e) {
-                    is WatchEvent.HeartRate -> {
-                        liveHeartRate.value = e.bpm
-                        val now = System.currentTimeMillis()
-                        // Keep one sample every 30 s so storage and Health Connect aren't flooded.
-                        if (now - lastStoredHr >= 30_000) {
-                            lastStoredHr = now
-                            repo.add(Reading(type = ReadingType.HEART_RATE, time = now, value = e.bpm.toDouble()))
-                        }
-                    }
-                    is WatchEvent.Battery -> battery.value = e.percent
-                    is WatchEvent.SportState -> {
-                        sportState.value = e.state
-                        e.sport?.let { if (e.state != 0) activeSport.value = it }
-                    }
-                    is WatchEvent.Notice -> _messages.tryEmit(e.text)
-                    is WatchEvent.Readings -> {
-                        repo.addAll(e.readings)
-                        scheduleAutoSync()
-                    }
-                    is WatchEvent.Info -> if (e.key == "Screen") adoptScreenSize()
-                    is WatchEvent.FaceUpload -> when {
-                        e.error != null -> {
-                            faceUploadProgress.value = null
-                            pendingFaceName = null
-                            _messages.tryEmit("Watch face not installed: ${e.error}")
-                        }
-                        e.done -> {
-                            faceUploadProgress.value = null
-                            pendingFaceName?.let { addMyFace(it) }
-                            pendingFaceName = null
-                            _messages.tryEmit("Watch face installed")
-                        }
-                        else -> faceUploadProgress.value = e.percent
-                    }
-                    is WatchEvent.Summary -> {
-                        todaySummary.value = e.summary
-                        e.summary.battery?.let { battery.value = it }
-                        e.summary.heartRate?.let { liveHeartRate.value = it }
-                    }
-                }
-            }
-        }
-        // Hold a foreground service while linked (or trying to link) so the phone doesn't freeze the app
-        // when the screen goes off.
-        viewModelScope.launch {
-            combine(ble.state, faceUploadProgress) { s, p -> s to p }.collect { (s, p) ->
-                val ctx = getApplication<Application>()
-                when {
-                    s == ConnState.IDLE -> WatchLinkService.stop(ctx)
-                    p != null -> WatchLinkService.start(ctx, "Sending watch face… $p%")
-                    s == ConnState.CONNECTED -> WatchLinkService.start(ctx, "Connected to ${ble.connectedName.value ?: "your watch"}")
-                    else -> WatchLinkService.start(ctx, s.label)
-                }
-            }
-        }
-        // Health Connect: sync shortly after each batch from the watch (above), and every 15 minutes
-        // for the live heart-rate samples.
-        viewModelScope.launch {
-            delay(10_000)
-            if (prefs.autoSync) syncHealth(silent = true)
-            while (true) {
-                delay(15 * 60_000L)
-                if (prefs.autoSync) syncHealth(silent = true)
-            }
-        }
-        refreshHealth()
     }
 
     // ---------- Watch ----------
+
+    val watchAddress = MutableStateFlow(prefs.watchAddress)
 
     fun setWatchAddress(address: String) {
         watchAddress.value = address.trim().uppercase()
         prefs.watchAddress = address
     }
 
-    fun connectWatch() = ble.connect(watchAddress.value)
+    fun connectWatch() = hub.connect()
 
-    fun disconnectWatch() = ble.disconnect()
+    fun disconnectWatch() = hub.disconnect()
 
     fun refreshFromWatch() {
         if (ble.state.value == ConnState.CONNECTED) ble.requestSync() else connectWatch()
@@ -254,124 +171,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Health Connect ----------
 
-    fun refreshHealth() {
-        viewModelScope.launch {
-            val availability = health.availability()
-            val granted = runCatching { health.grantedPermissions() }.getOrDefault(emptySet())
-            _health.update {
-                it.copy(
-                    availability = availability,
-                    grantedCount = granted.count { p -> p in health.permissions },
-                    totalCount = health.permissions.size,
-                )
-            }
-        }
-    }
-
-    private var autoSyncJob: kotlinx.coroutines.Job? = null
-
-    /** Syncs to Health Connect 20 s after the last batch of readings (a watch sync sends several batches). */
-    private fun scheduleAutoSync() {
-        if (!prefs.autoSync) return
-        autoSyncJob?.cancel()
-        autoSyncJob = viewModelScope.launch {
-            delay(20_000)
-            syncHealth(silent = true)
-        }
-    }
-
-    fun setAutoSync(on: Boolean) {
-        prefs.autoSync = on
-        _health.update { it.copy(autoSync = on) }
-    }
-
-    /** The sleep report as a Health Connect title and notes, or null when it cannot be worked out. */
-    private fun sleepReportFor(night: Reading): Pair<String, String>? = runCatching {
-        val all = repo.readings.value
-        val r = com.corewatch.companion.sleep.SleepAnalysis.analyse(all, profile.value, sleepGoalMin.value, night) ?: return@runCatching null
-        val notes = buildString {
-            appendLine("${r.title}. Sleep score ${r.score}/100.")
-            appendLine()
-            appendLine(r.summary)
-            appendLine()
-            r.factors.forEach { appendLine("- ${it.name}: ${it.value} (${when (it.verdict) { com.corewatch.companion.sleep.Verdict.GOOD -> "good"; com.corewatch.companion.sleep.Verdict.OK -> "fair"; else -> "needs work" }})") }
-            appendLine()
-            appendLine("To improve:")
-            r.improve.take(3).forEach { appendLine("- $it") }
-            append("Wellness estimate from a wrist watch, not medical advice. Made by CoreWatch.")
-        }
-        "Sleep ${r.score}/100 - ${r.title}" to notes
-    }.getOrNull()
-
-    fun syncHealth(silent: Boolean = false) {
-        if (_health.value.syncing) return
-        viewModelScope.launch {
-            _health.update { it.copy(syncing = true) }
-            try {
-                val granted = runCatching { withContext(Dispatchers.IO) { health.grantedPermissions() } }.getOrDefault(emptySet())
-                _health.update { it.copy(grantedCount = granted.count { p -> p in health.permissions }) }
-                if (granted.isEmpty()) {
-                    if (!silent) _messages.tryEmit("Allow Health Connect access first")
-                    return@launch
-                }
-                if (!prefs.hcLayoutV2Done) {
-                    // Earlier builds wrote heart rate as multi-day records and sleep without stages:
-                    // remove this app's old heart-rate records and write everything again.
-                    runCatching {
-                        withContext(Dispatchers.IO) {
-                            health.deleteOwnHeartRate(java.time.Instant.now().minus(java.time.Duration.ofDays(60)), java.time.Instant.now().plus(java.time.Duration.ofDays(1)))
-                        }
-                        repo.markUnsynced { it.type == ReadingType.HEART_RATE || it.type == ReadingType.SLEEP }
-                    }.onSuccess { prefs.hcLayoutV2Done = true }
-                }
-                if (!prefs.hcSleepReportDone) {
-                    // Rewrite earlier nights so they carry the sleep report (score, summary, advice).
-                    repo.markUnsynced { it.type == ReadingType.SLEEP && !it.isNap }
-                    prefs.hcSleepReportDone = true
-                }
-                val pending = repo.readings.value.filterNot { it.synced }
-                if (!prefs.stepsCleanupDone) {
-                    // Remove step records written by early test builds (wrong values) before writing the corrected ones.
-                    runCatching {
-                        withContext(Dispatchers.IO) {
-                            health.deleteOwnSteps(java.time.Instant.now().minus(java.time.Duration.ofDays(8)), java.time.Instant.now())
-                        }
-                    }.onSuccess { prefs.stepsCleanupDone = true }
-                }
-                val written = withContext(Dispatchers.IO) { health.sync(pending, repo.readings.value) { night -> sleepReportFor(night) } }
-                repo.markSynced(written)
-                val now = System.currentTimeMillis()
-                prefs.lastSync = now
-                _health.update { it.copy(lastSync = now) }
-                if (!silent) {
-                    _messages.tryEmit(
-                        when {
-                            pending.isEmpty() -> "Nothing new to sync"
-                            written.isEmpty() -> "Nothing synced. Check Health Connect permissions."
-                            else -> "Synced ${written.size} readings to Health Connect"
-                        },
-                    )
-                }
-            } catch (t: Throwable) {
-                if (!silent) _messages.tryEmit("Sync failed: ${t.message}")
-            } finally {
-                _health.update { it.copy(syncing = false) }
-            }
-        }
-    }
-
+    fun refreshHealth() = hub.refreshHealth()
+    fun setAutoSync(on: Boolean) = hub.setAutoSync(on)
+    fun syncHealth(silent: Boolean = false) = hub.syncHealth(silent)
     // ---------- Watch face editor ----------
 
-    private val _face = MutableStateFlow(faceStore.loadCurrent())
-    val face: StateFlow<WatchFace> = _face.asStateFlow()
+    // Only debug broadcasts still use this, so it is read from storage at first use and not at every start.
+    private val _face by lazy { MutableStateFlow(faceStore.loadCurrent()) }
+    val face: StateFlow<WatchFace> get() = _face
 
-    val selectedElementId = MutableStateFlow(_face.value.elements.firstOrNull()?.id)
+    val selectedElementId by lazy { MutableStateFlow(_face.value.elements.firstOrNull()?.id) }
 
-    private val _presets = MutableStateFlow(faceStore.loadPresets())
-    val presets: StateFlow<List<WatchFace>> = _presets.asStateFlow()
+    private val _presets by lazy { MutableStateFlow(faceStore.loadPresets()) }
+    val presets: StateFlow<List<WatchFace>> get() = _presets
 
-    private val _faceBackground = MutableStateFlow(loadBackground(_face.value))
-    val faceBackground: StateFlow<Bitmap?> = _faceBackground.asStateFlow()
+    private val _faceBackground by lazy { MutableStateFlow(loadBackground(_face.value)) }
+    val faceBackground: StateFlow<Bitmap?> get() = _faceBackground
 
     private fun loadBackground(face: WatchFace): Bitmap? =
         face.backgroundImage?.let { path -> runCatching { BitmapFactory.decodeFile(path) }.getOrNull() }
@@ -446,7 +261,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val f = _face.value.copy(name = name.ifBlank { "Face ${_presets.value.size + 1}" })
         updateFace { f }
         _presets.update { list -> (list.filterNot { it.name == f.name } + f).also(faceStore::savePresets) }
-        _messages.tryEmit("Saved \"${f.name}\"")
+        say("Saved \"${f.name}\"")
     }
 
     fun deletePreset(name: String) {
@@ -474,7 +289,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }.getOrNull()
             }
             if (saved == null) {
-                _messages.tryEmit("Couldn't open that image")
+                say("Couldn't open that image")
             } else {
                 updateFace { it.copy(backgroundImage = saved.first) }
                 _faceBackground.value = saved.second
@@ -484,12 +299,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun currentFaceData(): FaceData {
         val s = todaySummary.value
-        val steps = s?.steps ?: repo.today(ReadingType.STEPS).sumOf { it.value }.toInt().takeIf { it > 0 }
-        val kcal = s?.calories ?: repo.today(ReadingType.CALORIES).sumOf { it.value }.toInt().takeIf { it > 0 }
+        val stored = repo.data.value
+        val steps = s?.steps ?: stored.since(ReadingType.STEPS, todayStart()).sumOf { it.value }.toInt().takeIf { it > 0 }
+        val kcal = s?.calories ?: stored.since(ReadingType.CALORIES, todayStart()).sumOf { it.value }.toInt().takeIf { it > 0 }
         return FaceData(
-            heartRate = liveHeartRate.value ?: repo.latest(ReadingType.HEART_RATE)?.value?.toInt() ?: 72,
+            heartRate = liveHeartRate.value ?: stored.latest(ReadingType.HEART_RATE)?.value?.toInt() ?: 72,
             steps = steps ?: 8421,
-            spo2 = repo.latest(ReadingType.SPO2)?.value?.toInt() ?: 98,
+            spo2 = stored.latest(ReadingType.SPO2)?.value?.toInt() ?: 98,
             kcal = kcal ?: 312,
             battery = battery.value ?: 85,
         )
@@ -510,7 +326,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     ctx.contentResolver.openOutputStream(uri)!!.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 }.isSuccess
             }
-            _messages.tryEmit(if (ok) "Saved to Pictures/CoreWatch" else "Export failed")
+            say(if (ok) "Saved to Pictures/CoreWatch" else "Export failed")
         }
     }
 
@@ -519,15 +335,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val protocol = ble.protocol
         val screen = protocol.screen
         when {
-            faceUploadProgress.value != null -> _messages.tryEmit("Already sending a face")
-            ble.state.value != ConnState.CONNECTED -> _messages.tryEmit("Connect the watch first")
-            !protocol.supportsWatchFaceUpload -> _messages.tryEmit("This watch doesn't support custom faces")
+            faceUploadProgress.value != null -> say("Already sending a face")
+            ble.state.value != ConnState.CONNECTED -> say("Connect the watch first")
+            !protocol.supportsWatchFaceUpload -> say("This watch doesn't support custom faces")
             screen == null -> {
                 ble.requestSync()
-                _messages.tryEmit("Still reading the watch's screen size. Try again in a few seconds.")
+                say("Still reading the watch's screen size. Try again in a few seconds.")
             }
-            screen.chip == 1 -> _messages.tryEmit("This watch uses a face format the app can't make yet (HiSilicon chip)")
+            screen.chip == 1 -> say("This watch uses a face format the app can't make yet (HiSilicon chip)")
             else -> viewModelScope.launch {
+                adoptScreenSize()
                 faceUploadProgress.value = 0
                 val result = runCatching {
                     withContext(Dispatchers.Default) {
@@ -538,7 +355,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }.getOrElse {
                     faceUploadProgress.value = null
-                    _messages.tryEmit("Couldn't build the face: ${it.message}")
+                    say("Couldn't build the face: ${it.message}")
                     return@launch
                 }
                 // Keep a copy of the last face file for debugging (adb pull …/files/face_last.bin).
@@ -547,25 +364,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (dryRun) {
                     faceUploadProgress.value = null
-                    _messages.tryEmit("Face built (${result.file.size} bytes), not sent")
+                    say("Face built (${result.file.size} bytes), not sent")
                     return@launch
                 }
                 runCatching { protocol.uploadWatchFace(result.file) }.onFailure {
                     faceUploadProgress.value = null
-                    _messages.tryEmit("Couldn't send the face: ${it.message}")
+                    say("Couldn't send the face: ${it.message}")
                     return@launch
                 }
                 val note = if (result.frozen.isEmpty()) "" else
                     " Time, weekday and date stay live; ${result.frozen.joinToString()} will show today's value."
-                _messages.tryEmit("Sending watch face…$note")
+                say("Sending watch face…$note")
             }
         }
     }
 
     // ---- Market faces (ready-made faces the watch accepts) ----
 
-    private val marketStore = com.corewatch.companion.face.MarketFaces(app)
-    val marketFaces = MutableStateFlow<List<com.corewatch.companion.face.MarketFaces.Face>>(emptyList())
+    private val marketStore = MarketFaces(app)
+    val marketFaces = MutableStateFlow<List<MarketFaces.Face>>(emptyList())
 
     fun refreshMarketFaces() {
         viewModelScope.launch {
@@ -579,7 +396,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val results = withContext(Dispatchers.IO) { uris.map { u -> runCatching { marketStore.import(u) } } }
             val ok = results.mapNotNull { it.getOrNull() }
             val bad = results.mapNotNull { it.exceptionOrNull()?.message }
-            _messages.tryEmit(
+            say(
                 when {
                     bad.isEmpty() -> "Added ${ok.joinToString()}"
                     ok.isEmpty() -> "Not added: ${bad.first()}"
@@ -590,29 +407,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun deleteMarketFace(face: com.corewatch.companion.face.MarketFaces.Face) {
+    fun deleteMarketFace(face: MarketFaces.Face) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { marketStore.delete(face) }
             refreshMarketFaces()
         }
     }
 
-    fun installMarketFace(face: com.corewatch.companion.face.MarketFaces.Face) {
+    fun installMarketFace(face: MarketFaces.Face) {
         when {
-            faceUploadProgress.value != null -> { _messages.tryEmit("Already sending a face"); return }
-            ble.state.value != ConnState.CONNECTED -> { _messages.tryEmit("Connect the watch first"); return }
+            faceUploadProgress.value != null -> { say("Already sending a face"); return }
+            ble.state.value != ConnState.CONNECTED -> { say("Connect the watch first"); return }
         }
         viewModelScope.launch {
             val bytes = withContext(Dispatchers.IO) { runCatching { face.file.readBytes() }.getOrNull() }
-                ?: run { _messages.tryEmit("Couldn't read ${face.name}"); return@launch }
+                ?: run { say("Couldn't read ${face.name}"); return@launch }
             faceUploadProgress.value = 0
-            pendingFaceName = face.name
+            hub.pendingFaceName = face.name
             runCatching { ble.protocol.uploadWatchFace(bytes) }.onSuccess {
-                _messages.tryEmit("Installing ${face.name}… the watch restarts when it's done")
+                say("Installing ${face.name}… the watch restarts when it's done")
             }.onFailure {
                 faceUploadProgress.value = null
-                pendingFaceName = null
-                _messages.tryEmit("Couldn't send the face: ${it.message}")
+                hub.pendingFaceName = null
+                say("Couldn't send the face: ${it.message}")
             }
         }
     }
@@ -624,18 +441,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun mutateAndSendMarketFace(name: String, offset: Int, xorByte: Int) {
         if (faceUploadProgress.value != null || ble.state.value != ConnState.CONNECTED) {
-            _messages.tryEmit("Can't send now"); return
+            say("Can't send now"); return
         }
-        val face = com.corewatch.companion.face.MarketFaces(getApplication()).list().firstOrNull { it.name == name }
-            ?: run { _messages.tryEmit("No market face named \"$name\""); return }
-        val bytes = runCatching { face.file.readBytes() }.getOrElse { _messages.tryEmit("Couldn't read $name"); return }
-        if (offset !in bytes.indices) { _messages.tryEmit("Offset $offset out of range (0..${bytes.size - 1})"); return }
+        val face = marketStore.list().firstOrNull { it.name == name }
+            ?: run { say("No market face named \"$name\""); return }
+        val bytes = runCatching { face.file.readBytes() }.getOrElse { say("Couldn't read $name"); return }
+        if (offset !in bytes.indices) { say("Offset $offset out of range (0..${bytes.size - 1})"); return }
         bytes[offset] = (bytes[offset].toInt() xor xorByte).toByte()
-        _messages.tryEmit("Sending $name with byte $offset flipped (xor 0x%02X)".format(xorByte))
+        say("Sending $name with byte $offset flipped (xor 0x%02X)".format(xorByte))
         faceUploadProgress.value = 0
         runCatching { ble.protocol.uploadWatchFace(bytes) }.onFailure {
             faceUploadProgress.value = null
-            _messages.tryEmit("Couldn't send the mutated face: ${it.message}")
+            say("Couldn't send the mutated face: ${it.message}")
         }
     }
 
@@ -646,20 +463,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun recolorAndSendMarketFace(name: String) {
         if (faceUploadProgress.value != null || ble.state.value != ConnState.CONNECTED) {
-            _messages.tryEmit("Can't send now"); return
+            say("Can't send now"); return
         }
-        val face = com.corewatch.companion.face.MarketFaces(getApplication()).list().firstOrNull { it.name == name }
-            ?: run { _messages.tryEmit("No market face named \"$name\""); return }
-        val bytes = runCatching { face.file.readBytes() }.getOrElse { _messages.tryEmit("Couldn't read $name"); return }
-        val edited = runCatching { com.corewatch.companion.face.MarketFaces.recolorBackground(bytes) }
-            .getOrElse { _messages.tryEmit("Couldn't recolour $name: ${it.message}"); return }
+        val face = marketStore.list().firstOrNull { it.name == name }
+            ?: run { say("No market face named \"$name\""); return }
+        val bytes = runCatching { face.file.readBytes() }.getOrElse { say("Couldn't read $name"); return }
+        val edited = runCatching { MarketFaces.recolorBackground(bytes) }
+            .getOrElse { say("Couldn't recolour $name: ${it.message}"); return }
         val copyFile = java.io.File(face.file.parentFile, "${face.file.nameWithoutExtension} (recolour test).bin")
         copyFile.writeBytes(edited)
-        _messages.tryEmit("Saved a recoloured copy (\"${copyFile.nameWithoutExtension}\"); sending it to the watch…")
+        say("Saved a recoloured copy (\"${copyFile.nameWithoutExtension}\"); sending it to the watch…")
         faceUploadProgress.value = 0
         runCatching { ble.protocol.uploadWatchFace(edited) }.onFailure {
             faceUploadProgress.value = null
-            _messages.tryEmit("Couldn't send the recoloured copy: ${it.message}")
+            say("Couldn't send the recoloured copy: ${it.message}")
         }
     }
 
@@ -667,14 +484,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun sendFaceFileToWatch(name: String) {
         val protocol = ble.protocol
         if (faceUploadProgress.value != null || ble.state.value != ConnState.CONNECTED) {
-            _messages.tryEmit("Can't send now"); return
+            say("Can't send now"); return
         }
         val file = getApplication<Application>().getExternalFilesDir(null)?.let { java.io.File(it, name) }
-        val bytes = runCatching { file!!.readBytes() }.getOrElse { _messages.tryEmit("No file $name"); return }
+        val bytes = runCatching { file!!.readBytes() }.getOrElse { say("No file $name"); return }
         faceUploadProgress.value = 0
         runCatching { protocol.uploadWatchFace(bytes) }.onFailure {
             faceUploadProgress.value = null
-            _messages.tryEmit("Couldn't send the face: ${it.message}")
+            say("Couldn't send the face: ${it.message}")
         }
     }
 

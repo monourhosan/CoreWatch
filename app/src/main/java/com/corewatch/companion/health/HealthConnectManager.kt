@@ -138,16 +138,18 @@ class HealthConnectManager(private val context: Context) {
                     diastolic = Pressure.millimetersOfMercury((r.value2 ?: 80.0).coerceIn(10.0, 180.0)),
                     metadata = meta(r.id, r.endTime ?: r.time),
                 )
-                ReadingType.SLEEP -> SleepSessionRecord(
-                    startTime = t, startZoneOffset = offset(t), endTime = end, endZoneOffset = offset(end),
-                    title = if (r.isNap) "Nap" else (sleepInfo(r)?.first ?: "Sleep"),
-                    notes = if (r.isNap) null else sleepInfo(r)?.second,
-                    stages = r.segments.orEmpty()
-                        .filter { it.end > it.start && it.start >= r.time && it.end <= end.toEpochMilli() }
-                        .map { SleepSessionRecord.Stage(Instant.ofEpochMilli(it.start), Instant.ofEpochMilli(it.end), stageType(it.stage)) },
-                    // Newer versions replace what was written before (earlier builds wrote sessions without stages).
-                    metadata = meta(r.id, System.currentTimeMillis()),
-                )
+                ReadingType.SLEEP -> (if (r.isNap) null else sleepInfo(r)).let { info ->
+                    SleepSessionRecord(
+                        startTime = t, startZoneOffset = offset(t), endTime = end, endZoneOffset = offset(end),
+                        title = info?.first ?: if (r.isNap) "Nap" else "Sleep",
+                        notes = info?.second,
+                        stages = r.segments.orEmpty()
+                            .filter { it.end > it.start && it.start >= r.time && it.end <= end.toEpochMilli() }
+                            .map { SleepSessionRecord.Stage(Instant.ofEpochMilli(it.start), Instant.ofEpochMilli(it.end), stageType(it.stage)) },
+                        // Newer versions replace what was written before (earlier builds wrote sessions without stages).
+                        metadata = meta(r.id, System.currentTimeMillis()),
+                    )
+                }
                 ReadingType.RESTING_HEART_RATE -> RestingHeartRateRecord(
                     time = t, zoneOffset = offset(t), beatsPerMinute = r.value.toLong().coerceIn(1, 300),
                     metadata = meta(r.id, System.currentTimeMillis()),

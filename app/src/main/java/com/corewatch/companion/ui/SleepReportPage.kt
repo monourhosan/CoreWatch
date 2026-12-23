@@ -26,6 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,6 +48,8 @@ import com.corewatch.companion.sleep.Profile
 import com.corewatch.companion.sleep.SleepAnalysis
 import com.corewatch.companion.sleep.SleepReport
 import com.corewatch.companion.sleep.Verdict
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -83,16 +86,24 @@ private fun Body(text: String, dim: Boolean = false) = Text(
 @Composable
 fun SleepReportPage(readings: List<Reading>, profile: Profile, goalMin: Int, onProfile: (Profile) -> Unit) {
     var editing by remember { mutableStateOf(false) }
-    val report = remember(readings, profile, goalMin) { SleepAnalysis.analyse(readings, profile, goalMin) }
+    // Worked out in the background: it goes through all readings several times.
+    var ready by remember { mutableStateOf(false) }
+    val report by produceState<SleepReport?>(null, readings, profile, goalMin) {
+        value = withContext(Dispatchers.Default) { SleepAnalysis.analyse(readings, profile, goalMin) }
+        ready = true
+    }
 
-    if (report == null) {
+    val shown = report
+    if (!ready) {
+        Unit
+    } else if (shown == null) {
         Box2 {
             Heading("No night to analyse yet")
             Body("Wear the watch to bed, then open the Health tab and tap Refresh in the morning. The report appears as soon as a night of sleep has been synced from the watch.")
         }
         ProfileCard(profile) { editing = true }
     } else {
-        ReportBody(report, profile, goalMin) { editing = true }
+        ReportBody(shown, profile, goalMin) { editing = true }
     }
     if (editing) ProfileDialog(profile, { editing = false }, { onProfile(it); editing = false })
 }
@@ -123,7 +134,7 @@ private fun ReportBody(r: SleepReport, profile: Profile, goalMin: Int, onEdit: (
             Heading("Your last ${r.history.size} nights")
             TrendChart(r, goalMin)
             Body(
-                "Bar height is time asleep, the number above is the sleep score, and the time below is when you fell asleep. The line marks your ${SleepAnalysis.hm(goalMin)} goal.",
+                "Bar height is time asleep, the number above is the sleep score, and the time below is when the sleep began. The line marks your ${SleepAnalysis.hm(goalMin)} goal.",
                 dim = true,
             )
         }
@@ -138,10 +149,10 @@ private fun ReportBody(r: SleepReport, profile: Profile, goalMin: Int, onEdit: (
     // 2. Key numbers.
     Box2 {
         Heading("The night in numbers")
-        StatRow("Time in bed" to SleepAnalysis.hm(r.inBedMin), "Asleep" to SleepAnalysis.hm(r.asleepMin))
-        StatRow("Awake in bed" to SleepAnalysis.hm(r.awakeMin), "Efficiency" to "${r.efficiency}%")
+        StatRow("Sleep period" to SleepAnalysis.hm(r.inBedMin), "Asleep" to SleepAnalysis.hm(r.asleepMin))
+        StatRow("Awake in between" to SleepAnalysis.hm(r.awakeMin), "Efficiency" to "${r.efficiency}%")
         if (r.hasStages) {
-            StatRow("Fell asleep after" to "${r.latencyMin ?: 0} min", "Night wakings" to "${r.awakenings ?: 0}")
+            StatRow("Sleep began" to SleepAnalysis.clock(r.start), "Night wakings" to "${r.awakenings ?: 0}")
         }
         if (r.nightHrAvg != null) StatRow("Night heart rate" to "${r.nightHrAvg} bpm", "Lowest" to "${r.nightHrMin} bpm")
         if (r.spo2Min != null) StatRow("Oxygen average" to "${r.spo2Avg}%", "Oxygen low" to "${r.spo2Min}%")

@@ -15,16 +15,17 @@ import java.io.File
  */
 class MarketFaces(private val context: Context) {
 
-    class Face(val file: File, val name: String, val sizeBytes: Long, val preview: Bitmap?)
+    /** One face in the library. Its picture is loaded separately, when it is shown (see [FacePreviews]). */
+    data class Face(val file: File, val name: String, val sizeBytes: Long, val modified: Long)
 
-    private val dir = File(context.filesDir, "market_faces").apply { mkdirs() }
+    private val dir by lazy { File(context.filesDir, "market_faces").apply { mkdirs() } }
 
     fun list(): List<Face> {
         importBundled()
         importFromAppFolder()
         return dir.listFiles { f -> f.isFile && f.name.endsWith(".bin") }.orEmpty()
-            .sortedBy { it.lastModified() }
-            .map { f -> Face(f, f.nameWithoutExtension, f.length(), runCatching { preview(f.readBytes()) }.getOrNull()) }
+            .map { f -> Face(f, f.nameWithoutExtension, f.length(), f.lastModified()) }
+            .sortedBy { it.modified }
     }
 
     /** Copies a face file picked by the user. Returns its name, or throws with a readable reason. */
@@ -94,8 +95,23 @@ class MarketFaces(private val context: Context) {
                 String(b, UI, 7, Charsets.US_ASCII) == "UI_v2.1" &&
                 (b[512].toInt() and 0xFF) == 9
 
-        /** Decodes the face's own preview image (the first image of the UI block; size in the element table). */
-        fun preview(b: ByteArray): Bitmap {
+        /**
+         * The face's own preview image. It is the first image in the file, so only the start of the file is read
+         * (faces are up to 400 KB, the preview is a fraction of that).
+         */
+        fun preview(file: File): Bitmap = java.io.RandomAccessFile(file, "r").use { f ->
+            val head = ByteArray(UI + 72)
+            f.readFully(head)
+            val next = UI + u32(head, UI + 68)
+            require(next in head.size..f.length().toInt()) { "no preview image" }
+            val b = head.copyOf(next)
+            f.readFully(b, head.size, next - head.size)
+            val (px, w, h) = previewPixels(b)
+            Bitmap.createBitmap(px, w, h, Bitmap.Config.RGB_565)
+        }
+
+        /** Decodes the preview from the start of a face file (up to the end of the first image): pixels, width, height. */
+        fun previewPixels(b: ByteArray): Triple<IntArray, Int, Int> {
             val w = u16(b, 1536 + 8)
             val h = u16(b, 1536 + 10)
             val start = UI + u32(b, UI + 64)
@@ -118,7 +134,7 @@ class MarketFaces(private val context: Context) {
                     p += 2 * l
                 }
             }
-            return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
+            return Triple(px, w, h)
         }
 
         private fun rgb(c: Int): Int {

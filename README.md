@@ -16,9 +16,40 @@ new chat. Start a new chat with: *"Read README.md in D:\All App\watch and contin
 
 ---
 
-## Status (22 Dec 2026)
+## Status (23 Dec 2026)
 
-**22 Dec: sleep report in Health Connect.** Each night's `SleepSessionRecord` now has title `Sleep <score>/100 - <title>` and notes (summary, per-factor verdicts, top 3 tips) from `SleepAnalysis` (`AppViewModel.sleepReportFor`, passed to `HealthConnectManager.sync`). Health Connect has no sleep-score field, so title/notes is the only place. One-time rewrite of earlier nights via `AppPrefs.hcSleepReportDone` (same clientRecordId, newer version). Whether Google Health displays the notes is up to that app.
+**23 Dec: data fixes, reconnecting, speed, reminders (version 1.1).**
+- **Storage:** readings moved from one JSON file (rewritten on every change, capped at 20,000) to SQLite
+  (`data/ReadingDb.kt`, `databases/readings.db`). The old file is imported once and kept as
+  `files/readings.before-db.json`. Checked on the phone: every reading arrived unchanged. A reading is only written and
+  sent to Health Connect again when its content really changed (`ReadingMerge`).
+- **Day totals:** calories and distance of finished days now come from the days report (0x0110). Before, a day kept
+  whatever total the last sync of that day had seen, so days could be far too low. Today's total still comes from 0x0102.
+- **No gaps:** a sync asks for everything since the last *complete* sync (`SyncRange`, 1 to 7 days; the watch keeps about a
+  week). A request that gets no reply is asked once more; if it fails again the sync does not count as complete.
+- **Sleep report:** the "time to fall asleep" was removed from score, text and Health Connect notes. The watch never
+  measured it (a night's record always starts asleep). Nights already in Health Connect were rewritten once.
+- **One owner for the link:** `WatchHub` (`CoreWatchApp.kt`) lives as long as the process and owns the Bluetooth link, the
+  readings, the reminders and the Health Connect sync. Before, swiping the app away left a link whose data nobody saved,
+  and reopening started a second one that competed with it.
+- **Reconnecting:** 20 s fast scan, then a background connection request without time limit (`autoConnect`), which costs
+  almost no battery and links as soon as the watch shows up. Starts again by itself when Bluetooth is switched on, after a
+  phone restart and after an app update. The screen turning on starts a short extra scan.
+- **HID is skipped:** a subscription to the watch's remote-control service (0x1812) is never answered, because Android keeps it for itself,
+  and cost 4 s on every connect.
+- **Reminders (new, My Watch > Reminders):** morning sleep summary (on), watch battery at 20% (on), bedtime (off).
+  `reminders/`. On a locked screen that hides private content they only say "New reminder".
+- **Speed**, measured on the phone (before = old debug build, after = release build): cold start 4.7-6.1 s → 0.7 s (2.9 s
+  in the new debug build); My Watch idle for 5 s 309 frames and 68% of a core → 0-1 frames and about 0%; Face Gallery
+  scrolling 23% janky frames → 3%; "Connected" to the first sync about 5 s → 0.7 s; a daily sync about 10 s → 6-8 s;
+  APK 62 MB → 4.5 MB.
+- **Not tested:** the start after a phone restart (Realme/Oppo phones may also need "Auto launch" allowed for the app),
+  a whole night with the new version, and a real low-battery warning. The three notifications themselves were shown with
+  the debug broadcast.
+- **Known cost:** while the watch is linked the app holds a wake lock, as before, because the 5-minute sync timer stands
+  still when the phone sleeps. An alarm instead of the timer could replace it; that needs a test over night.
+
+**22 Dec: sleep report in Health Connect.** Each night's `SleepSessionRecord` now has title `Sleep <score>/100 - <title>` and notes (summary, per-factor verdicts, top 3 tips) from `SleepAnalysis` (`WatchHub.sleepNotes`, passed to `HealthConnectManager.sync`). Health Connect has no sleep-score field, so title/notes is the only place. One-time rewrite of earlier nights via `AppPrefs.hcSleepReportV2Done` (same clientRecordId, newer version). Whether Google Health displays the notes is up to that app.
 
 **22 Dec: sleep report v2 (from reading 12 days of the watch's data).** Findings: bedtimes can vary a lot, this watch reports far more deep sleep and less REM than the textbook ranges (13-23% / 20-25%), it can store short fragments as nights, and night heart rate comes about every 10 min. Changes: sessions < 3 h are fragments, not nights; new *Sleep regularity* factor (15 pts, SD of bed/wake over the last 7 nights); deep/REM (8 pts each) are judged against the textbook range widened to the user's own average from earlier nights; night HR also compared with the user's usual night HR; weights now duration 30, efficiency 15, regularity 15, continuity 10, deep 8, REM 8, HR 7, SpO2 7. New 7-night bar chart (score, bedtime, goal line) and *Patterns* card (swings, short nights, weekly debt, active-day vs quiet-day score once 2+ nights each).
 
@@ -193,10 +224,9 @@ these files; market faces come ready-made from its server. See Next steps.
 
 | Tab | What it does |
 |---|---|
-| **Health** | Watch status and battery; **Sleep** (the hero section — quality estimate, hypnogram, stage totals, heart rate overnight bucketed every 10 min, blood pressure during sleep, honest "no temperature sensor" note, earlier nights); live heart rate; the workout control card (start/pause/resume/stop a sport, find my watch); workouts list; tiles for steps, SpO2, blood pressure, last sleep, calories and distance; and the Health Connect card: grant access, Sync now, and auto-sync. |
-| **Watch face** | Grid of the faces this watch accepts (market faces, with their own previews), with style filter chips (21 Dec). Tap one → Install (about 15 s, the watch restarts into it) or Delete. **Import** adds face files; ⓘ explains how to get them from OnWear Pro. Shows install progress. |
-| **Device** | MAC address, connect, device info, Bluetooth services, a packet log, and a raw-bytes sender. |
-
+| **My Watch** | Link status and battery, Sync now, Find watch, My Faces, and rows for Clock (12/24 h), Find My Watch, Workout, Health, **Reminders**, Appearance (light/dark) and General (address, connect, device info, packet log). |
+| **Face Gallery** | The faces this watch accepts, with filter chips, search and favourites. Tap one for a big preview, then Install (about 15 s, the watch restarts into it) or Delete. **Import** adds face files. |
+| **Health** | Today's rings, then a tile for each kind of data; each opens its own page. Sleep report, weekly summary, Health Connect (access, sync, CSV export). |
 ### Placeholders and what stays live on the watch
 
 The watch's custom-face format only redraws these itself: **`{time}` `{time12}` `{hour}` `{min}` `{day}` (weekday) `{date}` (day of month, "16")**.
@@ -221,7 +251,18 @@ $env:JAVA_HOME="C:\Program Files\Android\openjdk\jdk-21.0.8"; .\gradlew.bat asse
 & 'D:\Android\Sdk\platform-tools\adb.exe' install -r app\build\outputs\apk\debug\app-debug.apk
 ```
 
-- A copy of the latest debug APK is at `CoreWatch-debug.apk`.
+- **Tests:** `.\gradlew.bat testDebugUnitTest` (merge rules, days report, sync range, sleep score, reminder rules). They run on
+  the PC. Never run `connectedAndroidTest` on the user's phone: it uninstalls the app and deletes the readings.
+- **For everyday use install the release build:** `.\gradlew.bat assembleRelease`, then
+  `app\build\outputs\apk\release\app-release.apk`. It is minified (about 4.5 MB instead of 62 MB) and much faster. It is signed with this PC's
+  debug key, so it installs over the debug build and keeps the data. `run-as` and the debug broadcasts only work in the
+  debug build. Building on another PC gives another key, and then the phone refuses the update: copy
+  `~\.android\debug.keystore` over first.
+- `local.properties` needs `sdk.dir=` and `dfu.key=` (see "How OnWear installs a market face"). Without the key the app builds, but cannot
+  install faces.
+- The SDK is at `D:\Android\Sdk`. Visual Studio's SDK in `C:\Program Files (x86)\Android\android-sdk` also works when
+  `buildToolsVersion` is set to the version it has (37.0.0).
+- Drive D: is an external USB drive that dropped out during a build on 23 Dec. Commit and push often.
 - Phone: connected over USB with USB debugging on. Its id is shown by `adb devices`.
 - Read the app log, i.e. everything the watch and the app send (`-v raw` gives full hex lines):
 
@@ -229,8 +270,8 @@ $env:JAVA_HOME="C:\Program Files\Android\openjdk\jdk-21.0.8"; .\gradlew.bat asse
 & 'D:\Android\Sdk\platform-tools\adb.exe' logcat -d -v raw -s CoreWatchBle:I
 ```
 
-- App files: `adb shell run-as com.corewatch.companion cat files/readings.json` (UTF-8 with BOM) and
-  `shared_prefs/corewatch.xml` (holds `bind_key`).
+- App files (debug build): `databases/readings.db` with its `-wal` file (copy both; read them with `run-as com.corewatch.companion cat`
+  through `cmd /c`, because PowerShell 5.1 damages binary output) and `shared_prefs/corewatch.xml` (holds `bind_key`).
 
 **Debug broadcasts** (debug builds only), so tests can run without touching the phone:
 
@@ -245,11 +286,11 @@ $env:JAVA_HOME="C:\Program Files\Android\openjdk\jdk-21.0.8"; .\gradlew.bat asse
 - `--es char <uuid> --ez read true` reads a characteristic once; the value appears in the log as `R <char> <hex>`.
 - The phone must be **unlocked** for any of this: on a locked Oppo/Realme phone the app is frozen.
 - `--ez health_sync true` runs a Health Connect sync.
+- `--es reminder morning` (or `battery`, `bedtime`) shows that reminder now.
 - `--es char <uuid> --es hex <hex>` (or `--es text <ascii>`) writes raw bytes to a characteristic.
 
-**Important quirk:** after every app restart, reinstall or Bluetooth disconnect, the watch stops advertising until
-someone **taps the watch to wake it**. Plan code changes so that one wake covers a whole test
-(build → install → ask the user to wake the watch → test without restarting the app).
+**Important quirk:** after a restart of the app, a reinstall or a Bluetooth disconnect, the watch often stops advertising
+until someone **taps it to wake it**. The app waits for it in the background and links by itself when it shows up.
 
 Before using this app, unbind the watch in OnWear Pro. A watch only talks to one app at a time.
 
@@ -259,8 +300,8 @@ Before using this app, unbind the watch in OnWear Pro. A watch only talks to one
 `}` in `Regex(...)`, e.g. with `Regex.escape`. Also check `adb logcat -d | Select-String Exception`
 when a button "does nothing", because crashes inside `runCatching` only show up as a toast.
 
-**The app only connects while it is open on screen.** If the phone is locked after an install, nothing
-connects: unlock the phone, open the app, then tap the watch.
+**The link does not need the app on screen** (since 23 Dec). After an install the app starts by itself and looks for the
+watch.
 
 ---
 
@@ -268,10 +309,15 @@ connects: unlock the phone, open the app, then tap the watch.
 
 | File | Purpose |
 |---|---|
-| `MainActivity.kt` | Permissions, tabs (Health / Watch face / Device), forces light status/nav bar icons, the debug broadcast receiver |
-| `AppViewModel.kt` | App state, watch events, Health Connect sync, workout control, find-watch, the (UI-less, debug-only) face editor and `sendFaceToWatch()`, upload progress, adopting the watch's screen size |
-| `ui/Theme.kt` | The app's single light/white `MaterialTheme` colour scheme and accent colours. No dark theme — the app always looks the same regardless of the phone's setting. |
-| `ble/WatchBleClient.kt` | Scan, connect, MTU 247, GATT operation queue, notifications, log. `WatchEvent` (HeartRate, Battery, Readings, Info, Summary, FaceUpload) |
+| `CoreWatchApp.kt` | `WatchHub`, one per process: owns link, readings, reminders and Health Connect sync; handles all watch events; one-time repairs |
+| `MainActivity.kt` | Permissions, tabs (My Watch / Face Gallery / Health), the debug broadcast receiver |
+| `AppViewModel.kt` | State of the screens on top of `WatchHub`, settings, workout control, face library and installs, CSV export, the (UI-less, debug-only) face editor |
+| `ui/Theme.kt` | Light and dark colour scheme and accent colours |
+| `ble/WatchBleClient.kt` | Search, connect, background wait and retries (`ConnState`), MTU 247, GATT operation queue (logs which request got no answer), log. `WatchEvent` |
+| `ble/WatchLinkService.kt` | Foreground service that keeps the app running while linked or waiting; `Restart` starts it after a phone restart or app update |
+| `ble/DaysReport.kt` | Final totals of finished days (0x0110) and `SyncRange` (how far back a sync asks) |
+| `reminders/*` | `ReminderRules` (when, tested on the PC) and `Reminders` (notifications, bedtime alarm) |
+| `sleep/SleepAnalysis.kt` | The sleep score and report |
 | `ble/WatchProtocol.kt` | `WatchLink` and `WatchProtocol` interfaces, `ScreenInfo` |
 | `ble/FissionProtocol.kt` | **The watch protocol:** handshake and bind, sync queue, all decoders, hardware info, face upload |
 | `face/WatchFace.kt` | Face model, placeholders, `DefaultFaces.first()` (plain default for the debug builder), storage |
@@ -284,11 +330,11 @@ connects: unlock the phone, open the app, then tap the watch.
 | `ble/RealtekDfu.kt` | Realtek silent GATT DFU (AES-256, buffer check) that installs UI_v2.1 faces. Started by `FissionProtocol.uploadWatchFace` when the file is an MP image |
 | `face/FissionDial.kt` | Classic Fission face file (03F0). This watch accepts the transfer but never shows the face |
 | `face/RtkDial.kt` | Realtek "album" face file plus QuickLZ block framing (other Fission watches, chip type 2) |
-| `data/*` | Readings store (`ReadingRepository`, merge by id), prefs (`AppPrefs`) |
+| `data/*` | Readings: `ReadingDb` (SQLite) and `ReadingRepository` (one background worker, merge by id, keeps 120 days of dense data in memory). Prefs (`AppPrefs`) |
 | `health/HealthConnectManager.kt` | Health Connect read/write. HR as one record per clock hour, sleep with stages, resting HR. `deleteOwnSteps` / `deleteOwnHeartRate` (one-time cleanups, flags in `AppPrefs`) |
 | `ui/SleepCard.kt` | **The dashboard's hero card**: hypnogram, stage totals, earlier nights (tap to view), app-computed sleep-quality estimate (`qualityOf`, clearly labelled as not a watch metric), heart rate bucketed into 10-minute windows across the night with an expandable per-bucket list, blood pressure readings during that sleep window, and an explicit "no temperature sensor" note |
 | `ui/WatchControlCard.kt` | Start/pause/resume/stop a workout, find my watch |
-| `ui/*` | Compose screens. `SectionCard`/`MetricTile` (in `DashboardScreen.kt`) take an optional `flashKey`: when it changes, the card briefly tints — the "live data just arrived" cue used across the dashboard. `PulsingDot` is the small always-pulsing "connected/live" indicator. |
+| `ui/*` | Compose screens. `SectionCard`/`MetricTile` (in `DashboardScreen.kt`) take an optional `flashKey`: when it changes, the card briefly tints — the "live data just arrived" cue used across the dashboard. `StatusDot` marks "connected". It stands still: the pulsing one kept the screen drawing all the time. |
 
 ---
 
@@ -367,7 +413,7 @@ The reply starts with a 20-byte header: cmd | 0x8000 at [6..8] and the content l
 | 0x0113 sleep history | Records of 224 bytes (byte[4]==0) or 824. Little-endian: record time [0:4], version [4], has-nap [5], nap segment index [6], start [8:12], end [12:16], deep min [16:18], light min [18:20], REM min [20:22], resting HR [22] (0 on this watch), segment count [23], then segments at 24+4i: **stage** [0] (0 awake, 1 light, 2 deep, 3 REM), minutes [2:4]. Segments run back to back from start. From OnWear `BigDataParseManage.parseSleepRecords`; stage map from OnWear `HealthDataWriter.mapSleepTypeToHealthConnect`. |
 | 0x0117 current sleep | No time range (like 0x0102). One record in the same layout: the latest night, which may not be in 0x0113 yet. |
 
-The app requests these one at a time (8 s timeout) on connect and every 5 min. It also syncs when asked, at most once per 20 s. The first sync reaches back 7 days, later ones 1 day; sleep always asks for the last 7 days.
+The app requests these one at a time (8 s timeout) on connect and every 5 min. It also syncs when asked, at most once per 20 s. A sync reaches back to the last complete one (1 to 7 days); sleep always asks for the last 7 days.
 
 ### Hardware info 0x0101 (verified on this watch)
 
@@ -406,7 +452,7 @@ most likely a workout left running that the watch capped.
 `[33]` diastolic, `[34:36]` eye time, `[36]` max stress, `[37]` stress level. **The stamp is just after midnight and the record is the day that
 just ended**, so the day is the date 12 h before the stamp. Today's row doesn't exist until midnight. Checked against the record commands:
 steps equal the 0x0181 day totals on all 5 days, and deep/light sleep equals the 0x0113 night on 4 of 5 nights (the fifth
-was lower in the report; sleep stays sourced from 0x0113). It is only logged (`Day …` lines, tag `CoreWatchBle`), not stored.
+was lower in the report; sleep stays sourced from 0x0113). Since 23 Dec its kcal and metres are stored as the totals of finished days (`ble/DaysReport.kt`).
 
 ### Extra record probe (18 Dec, verified on this watch)
 
@@ -615,7 +661,8 @@ point and the Bluetooth image order are untested.
 4. **Check the weekday order:** Sunday-first was assumed. The watch shows the wrong weekday if not; fix `DialBuilder.weekNames()`.
 5. Optional:
    - live HR / steps / battery fields via extra table entries (SP_HEARTBEAT 11, SP_STEPS 127, SP_BATTERYLEVEL100 27). Unverified.
-   - better reconnect when the watch goes quiet
+   - an alarm instead of the wake lock for the regular sync (see Status, 23 Dec)
+   - keep the time on every reading, notice when the watch was not worn, and read (later set) the heart-rate interval
    - check the new thumbnail gallery on the phone
 
 ---
