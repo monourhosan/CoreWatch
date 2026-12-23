@@ -2,12 +2,14 @@ package com.corewatch.companion
 
 import com.corewatch.companion.ble.DaysReport
 import com.corewatch.companion.ble.SyncRange
+import com.corewatch.companion.ble.WornRule
 import com.corewatch.companion.data.Reading
 import com.corewatch.companion.data.ReadingMerge
 import com.corewatch.companion.data.ReadingType
 import com.corewatch.companion.data.Readings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -89,6 +91,53 @@ class DataRulesTest {
 
     @Test fun `a last sync in the future (clock changed) asks for a week`() =
         assertEquals(7L, SyncRange.daysBack(ms("2026-03-12T08:00:00"), ms("2026-03-11T12:00:00"), zone))
+
+    @Test fun `everything is asked for once a day`() {
+        val now = ms("2026-03-11T12:00:00")
+        assertTrue("never synced", SyncRange.needsFull(0, 0, now, zone))
+        assertTrue("only quick syncs so far", SyncRange.needsFull(ms("2026-03-11T11:00:00"), 0, now, zone))
+        assertTrue("yesterday", SyncRange.needsFull(ms("2026-03-11T11:00:00"), ms("2026-03-10T23:00:00"), now, zone))
+        assertFalse("this morning", SyncRange.needsFull(ms("2026-03-11T11:00:00"), ms("2026-03-11T07:00:00"), now, zone))
+        assertTrue("clock changed", SyncRange.needsFull(ms("2026-03-11T13:00:00"), ms("2026-03-11T07:00:00"), now, zone))
+    }
+
+    @Test fun `the full sync after midnight waits until the watch has filed the finished day`() {
+        val last = ms("2026-03-10T23:59:00")
+        assertFalse(SyncRange.needsFull(last, ms("2026-03-10T08:00:00"), ms("2026-03-11T00:05:00"), zone))
+        assertTrue(SyncRange.needsFull(last, ms("2026-03-10T08:00:00"), ms("2026-03-11T00:31:00"), zone))
+    }
+
+    @Test fun `a full sync asks for whole days`() {
+        val f = SyncRange.full(ms("2026-03-11T08:00:00"), ms("2026-03-11T12:00:00"), zone)
+        assertEquals(ms("2026-03-10T00:00:00") / 1000, f.records)
+        assertEquals(ms("2026-02-09T00:00:00") / 1000, f.workouts)
+        assertEquals(ms("2026-01-10T00:00:00") / 1000, f.hand)
+        assertEquals(ms("2026-03-03T12:00:00") / 1000, f.sleep)
+    }
+
+    @Test fun `a quick sync asks for what is new, with some overlap`() {
+        val f = SyncRange.quick(ms("2026-03-11T08:00:00"), ms("2026-03-11T12:00:00"), zone)
+        assertEquals(ms("2026-03-11T06:00:00") / 1000, f.records)
+        assertEquals(ms("2026-03-10T08:00:00") / 1000, f.workouts)
+        assertEquals(ms("2026-03-10T08:00:00") / 1000, f.hand)
+        assertEquals("the whole of last night", ms("2026-03-10T12:00:00") / 1000, f.sleep)
+    }
+
+    // ---- on the wrist or not ----
+
+    @Test fun `two checks without a pulse mean the watch is not worn`() {
+        assertEquals(false, WornRule.worn(listOf(600L to 70, 1200L to 0, 1800L to 0)))
+        assertEquals("one miss can be a bad reading", true, WornRule.worn(listOf(600L to 70, 1200L to 71, 1800L to 0)))
+        assertEquals("back on the wrist", true, WornRule.worn(listOf(600L to 0, 1200L to 0, 1800L to 66)))
+        assertNull(WornRule.worn(listOf(600L to 0)))
+        assertNull(WornRule.worn(emptyList()))
+    }
+
+    @Test fun `the empty copy at the end of a block does not count`() {
+        // The new block starts with the time that the old one ends with, in any order.
+        assertEquals(true, WornRule.worn(listOf(1200L to 0, 1200L to 64, 600L to 0)))
+        assertEquals(true, WornRule.worn(listOf(1200L to 64, 600L to 70, 1200L to 0)))
+    }
 
     // ---- merging ----
 

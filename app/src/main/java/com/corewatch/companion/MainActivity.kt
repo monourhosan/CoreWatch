@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
@@ -184,6 +185,10 @@ class MainActivity : ComponentActivity() {
             }
             CoreWatchTheme(dark) {
                 var tab by rememberSaveable { mutableIntStateOf(0) }
+                // The tab that should show its front page: its button was tapped while it was already open.
+                var home by remember { mutableIntStateOf(-1) }
+                // Each tab keeps its open page, scroll position and search while another one is shown.
+                val kept = rememberSaveableStateHolder()
                 LaunchedEffect(requestedPage) { if (requestedPage != null) tab = 2 }
                 val snackbar = remember { SnackbarHostState() }
                 LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
@@ -197,26 +202,34 @@ class MainActivity : ComponentActivity() {
 
                 Scaffold(
                     snackbarHost = { SnackbarHost(snackbar) },
-                    bottomBar = { FloatingTabBar(tabs, tab) { tab = it } },
+                    bottomBar = { FloatingTabBar(tabs, tab) { if (it == tab) home = it else tab = it } },
                 ) { padding ->
                     val m = Modifier.padding(padding)
-                    when (tab) {
-                        0 -> MyWatchScreen(
-                            vm = vm,
-                            modifier = m,
-                            withBluetooth = ::withBluetooth,
-                            onOpenHealth = { tab = 2 },
-                            onOpenGallery = { tab = 1 },
-                        )
-                        1 -> WatchFaceScreen(vm = vm, modifier = m)
-                        else -> HealthScreen(
-                            vm = vm,
-                            modifier = m,
-                            onConnect = { withBluetooth { vm.connectWatch() } },
-                            onRequestHealthAccess = ::requestHealthAccess,
-                            openPage = requestedPage,
-                            onPageOpened = { requestedPage = null },
-                        )
+                    val goHome = home == tab
+                    val onHome = { home = -1 }
+                    kept.SaveableStateProvider(tab) {
+                        when (tab) {
+                            0 -> MyWatchScreen(
+                                vm = vm,
+                                modifier = m,
+                                withBluetooth = ::withBluetooth,
+                                onOpenHealth = { tab = 2; home = 2 },
+                                onOpenGallery = { tab = 1 },
+                                goHome = goHome,
+                                onHome = onHome,
+                            )
+                            1 -> WatchFaceScreen(vm = vm, modifier = m, goHome = goHome, onHome = onHome)
+                            else -> HealthScreen(
+                                vm = vm,
+                                modifier = m,
+                                onConnect = { withBluetooth { vm.connectWatch() } },
+                                onRequestHealthAccess = ::requestHealthAccess,
+                                openPage = requestedPage,
+                                onPageOpened = { requestedPage = null },
+                                goHome = goHome,
+                                onHome = onHome,
+                            )
+                        }
                     }
                 }
             }

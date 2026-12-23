@@ -2,6 +2,7 @@ package com.corewatch.companion.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -94,9 +95,14 @@ fun MyWatchScreen(
     withBluetooth: (() -> Unit) -> Unit,
     onOpenHealth: () -> Unit,
     onOpenGallery: () -> Unit,
+    goHome: Boolean = false,
+    onHome: () -> Unit = {},
 ) {
     var page by rememberSaveable { mutableStateOf<String?>(null) }
+    // Kept here, so the front page is still where it was after looking at one of the pages.
+    val frontScroll = rememberScrollState()
     BackHandler(enabled = page != null) { page = null }
+    GoHome(goHome, onHome) { if (page != null) page = null else frontScroll.animateScrollTo(0) }
 
     when (page) {
         "clock" -> Page("Clock", modifier, { page = null }) { ClockPage(vm) }
@@ -106,7 +112,7 @@ fun MyWatchScreen(
         "general" -> Page("General", modifier, { page = null }, scroll = false) {
             DeviceScreen(vm = vm, withBluetooth = withBluetooth, showTitle = false)
         }
-        else -> Home(vm, modifier, withBluetooth, onOpenHealth, onOpenGallery, open = { page = it })
+        else -> Home(vm, modifier, frontScroll, withBluetooth, onOpenHealth, onOpenGallery, open = { page = it })
     }
 }
 
@@ -116,6 +122,7 @@ fun MyWatchScreen(
 private fun Home(
     vm: AppViewModel,
     modifier: Modifier,
+    scroll: ScrollState,
     withBluetooth: (() -> Unit) -> Unit,
     onOpenHealth: () -> Unit,
     onOpenGallery: () -> Unit,
@@ -134,6 +141,15 @@ private fun Home(
     val hc by vm.healthState.collectAsStateWithLifecycle()
     val summary by vm.todaySummary.collectAsStateWithLifecycle()
     val liveHr by vm.liveHeartRate.collectAsStateWithLifecycle()
+    val worn by vm.worn.collectAsStateWithLifecycle()
+    val data by vm.repo.data.collectAsStateWithLifecycle()
+    val times = rememberTimes()
+    val now = rememberNow()
+    val todayStart = vm.todayStart()
+    val steps = summary?.takeIf { it.isToday }?.steps
+        ?: remember(data, todayStart) { data.since(ReadingType.STEPS, todayStart).takeIf { it.isNotEmpty() }?.sumOf { it.value }?.toInt() }
+    val live = liveHr.takeIf { state == ConnState.CONNECTED }
+    val lastHr = data.latest(ReadingType.HEART_RATE)?.takeIf { times.isToday(it.time, now) }
     LaunchedEffect(Unit) { vm.refreshMarketFaces() }
 
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -158,7 +174,7 @@ private fun Home(
     Column(
         modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -198,7 +214,7 @@ private fun Home(
             }
         }
 
-        // At a glance: battery, today's steps, last Health Connect sync, and the two things you do most.
+        // At a glance: battery, today's steps, the latest heart rate, the last sync, and the two things you do most.
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
             shape = RoundedCornerShape(18.dp),
@@ -207,9 +223,13 @@ private fun Home(
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     GlanceStat("Battery", battery?.let { "$it%" } ?: "--")
-                    GlanceStat("Steps today", summary?.steps?.let { "%,d".format(it) } ?: "--")
-                    GlanceStat("Heart", liveHr?.let { "$it bpm" } ?: "--")
-                    GlanceStat("Synced", if (syncedAt == 0L) "never" else android.text.format.DateUtils.getRelativeTimeSpanString(syncedAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS, android.text.format.DateUtils.FORMAT_ABBREV_RELATIVE).toString())
+                    GlanceStat("Steps today", steps?.let { "%,d".format(it) } ?: "--")
+                    when {
+                        live != null -> GlanceStat("Heart now", "$live bpm")
+                        Times.notWorn(worn, syncedAt, now) -> GlanceStat("Heart", "Not worn")
+                        else -> GlanceStat(lastHr?.let { "Heart ${times.clock(it.time)}" } ?: "Heart", lastHr?.let { "${it.value.toInt()} bpm" } ?: "--")
+                    }
+                    GlanceStat("Synced", if (syncedAt == 0L) "never" else android.text.format.DateUtils.getRelativeTimeSpanString(syncedAt, maxOf(now, syncedAt), android.text.format.DateUtils.MINUTE_IN_MILLIS, android.text.format.DateUtils.FORMAT_ABBREV_RELATIVE).toString())
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     androidx.compose.material3.FilledTonalButton(

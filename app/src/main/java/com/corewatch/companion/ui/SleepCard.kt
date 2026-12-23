@@ -28,7 +28,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,9 +42,6 @@ import androidx.compose.ui.unit.sp
 import com.corewatch.companion.data.Reading
 import com.corewatch.companion.data.ReadingType
 import com.corewatch.companion.data.SleepStage
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 private val DeepColor = Color(0xFF3F51B5)
 private val LightColor = Color(0xFF7986CB)
@@ -68,10 +65,6 @@ private fun levelOf(s: SleepStage) = when (s) {
     SleepStage.DEEP -> 3
 }
 
-private val clock = DateTimeFormatter.ofPattern("HH:mm")
-private val day = DateTimeFormatter.ofPattern("EEE d MMM")
-private fun hm(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(clock)
-private fun dayOf(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(day)
 private fun short(min: Long) = if (min >= 60) "${min / 60}h%02d".format(min % 60) else "${min}m"
 private fun dur(min: Long) = if (min >= 60) "${min / 60} h ${min % 60} min" else "$min min"
 
@@ -114,9 +107,10 @@ private fun bucket10Min(readings: List<Reading>, from: Long, until: Long, value:
 @Composable
 fun SleepCard(allReadings: List<Reading>, restingHr: Reading?) {
     val nights = allReadings.filter { it.type == ReadingType.SLEEP }.sortedByDescending { it.time }
-    var selected by remember { mutableStateOf(0) }
-    var showAll by remember { mutableStateOf(false) }
-    var showHrDetail by remember { mutableStateOf(false) }
+    val times = rememberTimes()
+    var selected by rememberSaveable { mutableStateOf(0) }
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    var showHrDetail by rememberSaveable { mutableStateOf(false) }
 
     SectionCard(flashKey = nights.firstOrNull()?.id) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -138,7 +132,7 @@ fun SleepCard(allReadings: List<Reading>, restingHr: Reading?) {
         val from = night.time
         val until = night.endTime ?: night.time
         Text(
-            (if (night.isNap) "Nap · " else "") + dayOf(until) + " · " + hm(from) + " – " + hm(until),
+            (if (night.isNap) "Nap · " else "") + times.day(until) + " · " + times.clock(from) + " – " + times.clock(until),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(verticalAlignment = Alignment.Bottom) {
@@ -164,8 +158,8 @@ fun SleepCard(allReadings: List<Reading>, restingHr: Reading?) {
         if (segs.isNotEmpty()) {
             Hypnogram(night, Modifier.fillMaxWidth().height(96.dp))
             Row {
-                Text(hm(segs.first().start), style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-                Text(hm(segs.last().end), style = MaterialTheme.typography.labelSmall)
+                Text(times.clock(segs.first().start), style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                Text(times.clock(segs.last().end), style = MaterialTheme.typography.labelSmall)
             }
             val order = listOf(SleepStage.DEEP, SleepStage.LIGHT, SleepStage.REM, SleepStage.AWAKE, SleepStage.NAP)
             val total = stages.values.sum().coerceAtLeast(1)
@@ -206,7 +200,7 @@ fun SleepCard(allReadings: List<Reading>, restingHr: Reading?) {
             TextButton(onClick = { showHrDetail = !showHrDetail }) { Text(if (showHrDetail) "Hide every reading" else "Show every 10-minute reading") }
             if (showHrDetail) {
                 hrBuckets.forEach { (t, v) -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(hm(t), style = MaterialTheme.typography.bodySmall)
+                    Text(times.clock(t), style = MaterialTheme.typography.bodySmall)
                     Text("${v.toInt()} bpm", style = MaterialTheme.typography.bodySmall)
                 } }
             }
@@ -233,7 +227,7 @@ fun SleepCard(allReadings: List<Reading>, restingHr: Reading?) {
             )
             bpNight.sortedBy { it.time }.forEach { r ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(hm(r.time), style = MaterialTheme.typography.bodySmall)
+                    Text(times.clock(r.time), style = MaterialTheme.typography.bodySmall)
                     Text("${r.value.toInt()}${r.value2?.let { "/${it.toInt()}" } ?: ""} mmHg", style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -266,7 +260,7 @@ fun SleepCard(allReadings: List<Reading>, restingHr: Reading?) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        (if (n.isNap) "Nap " else "") + dayOf(n.endTime ?: n.time),
+                        (if (n.isNap) "Nap " else "") + times.day(n.endTime ?: n.time),
                         Modifier.width(110.dp),
                         fontWeight = if (i == selected) FontWeight.Bold else FontWeight.Normal,
                         style = MaterialTheme.typography.bodyMedium,

@@ -67,7 +67,10 @@ class WatchHub(private val app: Application) {
     val reminders = Reminders(app, prefs)
     val ble = WatchBleClient(
         app,
-        FissionProtocol(loadBindKey = { prefs.bindKey }, saveBindKey = { prefs.bindKey = it }, lastCompleteSync = { prefs.lastCompleteSync }),
+        FissionProtocol(
+            loadBindKey = { prefs.bindKey }, saveBindKey = { prefs.bindKey = it },
+            lastCompleteSync = { prefs.lastCompleteSync }, lastFullSync = { prefs.lastFullSync },
+        ),
         loadAddressType = { prefs.addressType }, saveAddressType = { if (it != prefs.addressType) prefs.addressType = it },
     )
 
@@ -75,6 +78,9 @@ class WatchHub(private val app: Application) {
     val todaySummary = MutableStateFlow<TodaySummary?>(null)
     val battery = MutableStateFlow<Int?>(null)
     val liveHeartRate = MutableStateFlow<Int?>(null)
+
+    /** Whether the watch was on the wrist at its last heart-rate checks; null until it has said. */
+    val worn = MutableStateFlow<Boolean?>(null)
 
     /** Workout state on the watch: 0 idle, 1 running, 2 paused; null until the watch has said. */
     val sportState = MutableStateFlow<Int?>(null)
@@ -158,11 +164,13 @@ class WatchHub(private val app: Application) {
                 // The next sync starts from here, but only when everything arrived and is safely stored.
                 if (e.complete && repo.allSaved()) {
                     prefs.lastCompleteSync = e.startedAt
+                    if (e.full) prefs.lastFullSync = e.startedAt
                     watchSyncedAt.value = e.startedAt
                 }
                 val nights = repo.data.value.of(ReadingType.SLEEP)
                 withContext(Dispatchers.Default) { reminders.onSynced(nights, ::analyse) }
             }
+            is WatchEvent.Worn -> worn.value = e.worn
             is WatchEvent.Info -> Unit
             is WatchEvent.FaceUpload -> when {
                 e.error != null -> {

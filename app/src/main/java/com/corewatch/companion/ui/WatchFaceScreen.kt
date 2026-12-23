@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -60,7 +61,9 @@ import com.corewatch.companion.face.MarketFaces
  * Import to add more. The app's own faces are made on a computer by tools/face/designs.py and shipped in assets.
  */
 @Composable
-fun WatchFaceScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
+fun WatchFaceScreen(vm: AppViewModel, modifier: Modifier = Modifier, goHome: Boolean = false, onHome: () -> Unit = {}) {
+    val grid = rememberLazyGridState()
+    GoHome(goHome, onHome) { grid.animateScrollToItem(0) }
     val faces by vm.marketFaces.collectAsStateWithLifecycle()
     val uploading by vm.faceUploadProgress.collectAsStateWithLifecycle()
     var chosen by remember { mutableStateOf<MarketFaces.Face?>(null) }
@@ -84,6 +87,7 @@ fun WatchFaceScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
+        state = grid,
         modifier = modifier,
         contentPadding = PaddingValues(16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -65,8 +65,13 @@ sealed interface WatchEvent {
     data class HeartRate(val bpm: Int) : WatchEvent
     data class Battery(val percent: Int, val charging: Boolean = false) : WatchEvent
     data class Readings(val readings: List<Reading>) : WatchEvent
-    /** A sync that began at [startedAt] is over. [complete] = the watch answered every request. */
-    data class SyncDone(val startedAt: Long, val complete: Boolean) : WatchEvent
+    /**
+     * A sync that began at [startedAt] is over. [complete] = the watch answered every request;
+     * [full] = it was asked for everything, not only for what is new.
+     */
+    data class SyncDone(val startedAt: Long, val complete: Boolean, val full: Boolean) : WatchEvent
+    /** Whether the watch was on the wrist at its last automatic heart-rate checks. */
+    data class Worn(val worn: Boolean) : WatchEvent
     data class Info(val key: String, val value: String) : WatchEvent
     data class Summary(val summary: TodaySummary) : WatchEvent
     /** Watch-face upload progress: [percent] 0..100, or [error] when it failed. */
@@ -157,6 +162,9 @@ class WatchBleClient(
             override fun log(message: String) = this@WatchBleClient.log(message, private = true)
             override val deviceAddress: String? get() = gatt?.device?.address
             override val maxWrite: Int get() = mtu - 3
+            override fun hurry(on: Boolean) {
+                gatt?.requestConnectionPriority(if (on) BluetoothGatt.CONNECTION_PRIORITY_HIGH else BluetoothGatt.CONNECTION_PRIORITY_BALANCED)
+            }
         })
     }
 

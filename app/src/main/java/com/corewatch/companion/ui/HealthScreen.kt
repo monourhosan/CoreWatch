@@ -82,9 +82,14 @@ fun HealthScreen(
     onRequestHealthAccess: () -> Unit,
     openPage: String? = null,
     onPageOpened: () -> Unit = {},
+    goHome: Boolean = false,
+    onHome: () -> Unit = {},
 ) {
     var page by rememberSaveable { mutableStateOf<String?>(null) }
+    // Kept here, so the front page is still where it was after looking at one of the pages.
+    val frontScroll = rememberScrollState()
     BackHandler(enabled = page != null) { page = null }
+    GoHome(goHome, onHome) { if (page != null) page = null else frontScroll.animateScrollTo(0) }
     // A tapped reminder can ask for one of the pages below.
     LaunchedEffect(openPage) { if (openPage != null) { page = openPage; onPageOpened() } }
 
@@ -96,7 +101,11 @@ fun HealthScreen(
     val liveHr by vm.liveHeartRate.collectAsStateWithLifecycle()
     val data by vm.repo.data.collectAsStateWithLifecycle()
     val health by vm.healthState.collectAsStateWithLifecycle()
-    val summary by vm.todaySummary.collectAsStateWithLifecycle()
+    val fromWatch by vm.todaySummary.collectAsStateWithLifecycle()
+    val worn by vm.worn.collectAsStateWithLifecycle()
+    val syncedAt by vm.watchSyncedAt.collectAsStateWithLifecycle()
+    val times = rememberTimes()
+    val time = rememberNow()
 
     val todayStart = vm.todayStart()
     // Worked out again only when readings arrive or the day changes, not on every redraw.
@@ -104,47 +113,55 @@ fun HealthScreen(
     fun of(t: ReadingType) = data.of(t)
 
     val hrToday = now.heartRates
-    val bpm = liveHr ?: data.latest(ReadingType.HEART_RATE)?.value?.toInt()
+    val live = liveHr.takeIf { state == ConnState.CONNECTED }
+    val hr = data.latest(ReadingType.HEART_RATE)
+    val bpm = live ?: hr?.value?.toInt()
+    val notWorn = live == null && Times.notWorn(worn, syncedAt, time)
+    val summary = fromWatch?.takeIf { it.isToday }
     val steps = summary?.steps ?: now.steps?.toInt()
-    val spo2 = summary?.spo2 ?: data.latest(ReadingType.SPO2)?.value?.toInt()
+    val spo2 = data.latest(ReadingType.SPO2)
+    val spo2Text = spo2?.let { "${it.value.toInt()}%" }
     val bp = data.latest(ReadingType.BLOOD_PRESSURE)
-    val bpText = summary?.systolic?.let { s -> "$s/${summary?.diastolic ?: "--"}" }
-        ?: bp?.let { "${it.value.toInt()}/${it.value2?.toInt() ?: "--"}" }
+    val bpText = bp?.let { "${it.value.toInt()}/${it.value2?.toInt() ?: "--"}" }
     val kcal = summary?.calories?.toDouble() ?: now.kcal
     val meters = summary?.distanceM?.toDouble() ?: now.meters
+    val today = times.today(syncedAt, time)
     val lastSleep = now.lastSleep
+    val sleepEnd = lastSleep?.let { it.endTime ?: it.time }
+    val sleptToday = sleepEnd != null && times.isToday(sleepEnd, time)
+    val reportTitle = if (sleptToday || lastSleep == null) "Last night's sleep" else "Sleep report"
     val workouts = now.workouts
     when (page) {
         "hr" -> Page("Heart rate", modifier, { page = null }) {
-            HeartPage(bpm, live = liveHr != null && state == ConnState.CONNECTED, hrToday, of(ReadingType.HEART_RATE))
+            HeartPage(bpm, live != null, if (live != null) null else hr?.let { times.at(it.time, time) }, notWorn, hrToday, of(ReadingType.HEART_RATE), times)
         }
         "sleep" -> Page("Sleep", modifier, { page = null }) {
-            SleepGoalCard(of(ReadingType.SLEEP).filter { !it.isNap }, sleepGoal, vm::setSleepGoalMin)
+            SleepGoalCard(of(ReadingType.SLEEP).filter { !it.isNap }, sleepGoal, vm::setSleepGoalMin, times, time)
             SleepCard(allReadings = data.all, restingHr = data.latest(ReadingType.RESTING_HEART_RATE))
         }
-        "sleepreport" -> Page("Last night's sleep", modifier, { page = null }) {
+        "sleepreport" -> Page(reportTitle, modifier, { page = null }) {
             val profile by vm.profile.collectAsStateWithLifecycle()
             SleepReportPage(data.all, profile, sleepGoal, vm::setProfile)
         }
         "steps" -> Page("Steps", modifier, { page = null }) {
             GoalCard("Daily step goal", "%,d".format(stepGoal), "steps", { vm.setStepGoal(stepGoal - 1000) }, { vm.setStepGoal(stepGoal + 1000) },
                 steps?.let { "%d%% of your goal today".format((it * 100.0 / stepGoal).toInt()) })
-            DayTotalsPage(of(ReadingType.STEPS), steps?.toDouble(), StepGreen, goal = stepGoal.toDouble()) { "%,d".format(it.toInt()) }
+            DayTotalsPage(of(ReadingType.STEPS), steps?.toDouble(), today, StepGreen, goal = stepGoal.toDouble()) { "%,d".format(it.toInt()) }
         }
         "week" -> Page("Weekly summary", modifier, { page = null }) {
             WeekPage(data, stepGoal, sleepGoal)
         }
         "spo2" -> Page("Blood oxygen", modifier, { page = null }) {
-            SpotPage(of(ReadingType.SPO2), spo2?.let { "$it%" }, OxygenBlue, "Blood oxygen") { "${it.value.toInt()}%" }
+            SpotPage(of(ReadingType.SPO2), spo2Text, OxygenBlue, "Blood oxygen", times, time) { "${it.value.toInt()}%" }
         }
         "bp" -> Page("Blood pressure", modifier, { page = null }) {
-            SpotPage(of(ReadingType.BLOOD_PRESSURE), bpText, HeartRed, "mmHg") { "${it.value.toInt()}/${it.value2?.toInt() ?: "--"}" }
+            SpotPage(of(ReadingType.BLOOD_PRESSURE), bpText, HeartRed, "mmHg", times, time) { "${it.value.toInt()}/${it.value2?.toInt() ?: "--"}" }
         }
         "kcal" -> Page("Calories", modifier, { page = null }) {
-            DayTotalsPage(of(ReadingType.CALORIES), kcal, CalorieOrange, unit = "kcal") { "${it.toInt()}" }
+            DayTotalsPage(of(ReadingType.CALORIES), kcal, today, CalorieOrange, unit = "kcal") { "${it.toInt()}" }
         }
         "dist" -> Page("Distance", modifier, { page = null }) {
-            DayTotalsPage(of(ReadingType.DISTANCE), meters, Teal, unit = "km") { "%.2f".format(it / 1000) }
+            DayTotalsPage(of(ReadingType.DISTANCE), meters, today, Teal, unit = "km") { "%.2f".format(it / 1000) }
         }
         "workouts" -> Page("Workouts", modifier, { page = null }) {
             WorkoutsCard(of(ReadingType.EXERCISE))
@@ -155,7 +172,7 @@ fun HealthScreen(
         else -> Column(
             modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(frontScroll)
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -180,7 +197,7 @@ fun HealthScreen(
             }
 
             // Today at a glance: progress toward the goals (change them on the Steps and Sleep pages).
-            val sleepH = lastSleep?.value ?: 0.0
+            val sleepH = if (sleptToday) lastSleep?.value ?: 0.0 else 0.0
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                 shape = RoundedCornerShape(20.dp),
@@ -190,30 +207,30 @@ fun HealthScreen(
                     Text("Today", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         ProgressRing((steps ?: 0) / stepGoal.toFloat(), StepGreen, steps?.let { "%,d".format(it) } ?: "--", "of ${"%,d".format(stepGoal)} steps")
-                        ProgressRing((sleepH * 60 / sleepGoal).toFloat(), SleepPurple, lastSleep?.let { "%d:%02d".format(sleepH.toInt(), ((sleepH - sleepH.toInt()) * 60).toInt()) } ?: "--", "of ${sleepGoal / 60} h sleep")
+                        ProgressRing((sleepH * 60 / sleepGoal).toFloat(), SleepPurple, if (sleptToday) "%d:%02d".format(sleepH.toInt(), ((sleepH - sleepH.toInt()) * 60).toInt()) else "--", "of ${sleepGoal / 60} h sleep")
                         ProgressRing((battery ?: 0) / 100f, Teal, battery?.let { "$it%" } ?: "--", "watch battery")
                     }
                 }
             }
 
             TileRow(
-                { m -> HealthTile(Icons.Filled.Favorite, HeartRed, "Heart rate", bpm?.let { "$it bpm" }, hrToday.takeIf { it.isNotEmpty() }?.let { "Today ${it.minOf { r -> r.value }.toInt()}–${it.maxOf { r -> r.value }.toInt()}" }, m) { page = "hr" } },
+                { m -> HealthTile(Icons.Filled.Favorite, HeartRed, "Heart rate", bpm?.let { "$it bpm" }, heartNote(live != null, notWorn, hr, times, time), m) { page = "hr" } },
                 { m ->
                     val h = lastSleep?.value ?: 0.0
-                    HealthTile(Icons.Filled.Bedtime, SleepPurple, "Sleep", lastSleep?.let { "%d h %02d min".format(h.toInt(), ((h - h.toInt()) * 60).toInt()) }, lastSleep?.let { "Last night" }, m) { page = "sleep" }
+                    HealthTile(Icons.Filled.Bedtime, SleepPurple, "Sleep", lastSleep?.let { "%d h %02d min".format(h.toInt(), ((h - h.toInt()) * 60).toInt()) }, sleepEnd?.let { times.night(it, time) }, m) { page = "sleep" }
                 },
             )
             TileRow(
-                { m -> HealthTile(Icons.Filled.DirectionsWalk, StepGreen, "Steps", steps?.let { "%,d".format(it) }, "Today", m) { page = "steps" } },
-                { m -> HealthTile(Icons.Filled.LocalFireDepartment, CalorieOrange, "Calories", kcal?.let { "${it.toInt()} kcal" }, "Today", m) { page = "kcal" } },
+                { m -> HealthTile(Icons.Filled.DirectionsWalk, StepGreen, "Steps", steps?.let { "%,d".format(it) }, today, m) { page = "steps" } },
+                { m -> HealthTile(Icons.Filled.LocalFireDepartment, CalorieOrange, "Calories", kcal?.let { "${it.toInt()} kcal" }, today, m) { page = "kcal" } },
             )
             TileRow(
-                { m -> HealthTile(Icons.Filled.WaterDrop, OxygenBlue, "Blood oxygen", spo2?.let { "$it%" }, null, m) { page = "spo2" } },
-                { m -> HealthTile(Icons.Filled.Bloodtype, HeartRed, "Blood pressure", bpText, bpText?.let { "mmHg" }, m) { page = "bp" } },
+                { m -> HealthTile(Icons.Filled.WaterDrop, OxygenBlue, "Blood oxygen", spo2Text, spo2?.let { times.at(it.time, time) }, m) { page = "spo2" } },
+                { m -> HealthTile(Icons.Filled.Bloodtype, HeartRed, "Blood pressure", bpText, bp?.let { "${times.at(it.time, time)} · mmHg" }, m) { page = "bp" } },
             )
             TileRow(
-                { m -> HealthTile(Icons.Filled.Straighten, Teal, "Distance", meters?.let { "%.2f km".format(it / 1000) }, "Today", m) { page = "dist" } },
-                { m -> HealthTile(Icons.Filled.FitnessCenter, Color(0xFF30D158), "Workouts", workouts.size.takeIf { it > 0 }?.toString(), workouts.firstOrNull()?.workout?.name ?: "None yet", m) { page = "workouts" } },
+                { m -> HealthTile(Icons.Filled.Straighten, Teal, "Distance", meters?.let { "%.2f km".format(it / 1000) }, today, m) { page = "dist" } },
+                { m -> HealthTile(Icons.Filled.FitnessCenter, Color(0xFF30D158), "Workouts", workouts.size.takeIf { it > 0 }?.toString(), workouts.firstOrNull()?.let { "Last: ${if (times.isToday(it.time, time)) times.clock(it.time) else times.day(it.time)}" } ?: "None yet", m) { page = "workouts" } },
             )
 
             Card(
@@ -226,7 +243,7 @@ fun HealthScreen(
                     IconBadge(Icons.Filled.Bedtime, SleepPurple)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("Last night's sleep report", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (reportTitle == "Sleep report") reportTitle else "$reportTitle report", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                         Text("Score, stages and how to sleep better", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -290,6 +307,14 @@ private class TodayNumbers(data: Readings, todayStart: Long) {
 
 // ---------------------------------------------------------------- front page pieces
 
+/** Under the heart rate: when it was measured, and whether the watch is on the wrist. */
+private fun heartNote(live: Boolean, notWorn: Boolean, last: Reading?, times: Times, now: Long) = when {
+    live -> "Now"
+    last == null -> null
+    notWorn -> "Not worn · ${if (times.isToday(last.time, now)) times.clock(last.time) else times.day(last.time)}"
+    else -> times.at(last.time, now)
+}
+
 @Composable
 private fun TileRow(left: @Composable (Modifier) -> Unit, right: @Composable (Modifier) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -336,7 +361,6 @@ private fun HealthTile(
 
 // ---------------------------------------------------------------- detail pages
 
-private val timeFmt = SimpleDateFormat("EEE d MMM, HH:mm", Locale.getDefault())
 private val dayFmt = SimpleDateFormat("EEE d MMM", Locale.getDefault())
 
 @Composable
@@ -348,10 +372,10 @@ private fun BigValue(value: String, unit: String, tint: Color) {
 }
 
 @Composable
-private fun HeartPage(bpm: Int?, live: Boolean, today: List<Reading>, all: List<Reading>) {
+private fun HeartPage(bpm: Int?, live: Boolean, measured: String?, notWorn: Boolean, today: List<Reading>, all: List<Reading>, times: Times) {
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Now", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (live) "Now" else listOfNotNull("Latest", measured).joinToString(" · "), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (live) {
                 StatusDot(HeartRed, size = 7.dp); Spacer(Modifier.width(4.dp))
                 Text("LIVE", color = HeartRed, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -359,6 +383,10 @@ private fun HeartPage(bpm: Int?, live: Boolean, today: List<Reading>, all: List<
         }
         val animated by animateIntAsState(bpm ?: 0, label = "bpm")
         BigValue(bpm?.let { animated.toString() } ?: "--", "bpm", HeartRed)
+        if (notWorn) Text(
+            "The watch is not on your wrist, or it can't find your pulse. It checks every 10 minutes, so new readings start soon after you put it on.",
+            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
     if (today.isNotEmpty()) {
         SectionCard {
@@ -373,7 +401,7 @@ private fun HeartPage(bpm: Int?, live: Boolean, today: List<Reading>, all: List<
     } else {
         Text("Today's chart appears once a few readings arrive.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    RecentList("Recent readings", all.sortedByDescending { it.time }.take(15)) { "${it.value.toInt()} bpm" }
+    RecentList("Recent readings", all.sortedByDescending { it.time }.take(15), times) { "${it.value.toInt()} bpm" }
 }
 
 @Composable
@@ -385,14 +413,14 @@ private fun Stat(label: String, value: String) {
 }
 
 @Composable
-private fun RecentList(title: String, items: List<Reading>, format: (Reading) -> String) {
+private fun RecentList(title: String, items: List<Reading>, times: Times, format: (Reading) -> String) {
     SectionCard {
         Text(title, style = MaterialTheme.typography.titleMedium)
         if (items.isEmpty()) Text("Nothing yet. Readings arrive when the watch syncs.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         items.forEachIndexed { i, r ->
             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(Modifier.fillMaxWidth()) {
-                Text(timeFmt.format(Date(r.time)), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(times.full(r.time), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(format(r), fontWeight = FontWeight.SemiBold)
             }
         }
@@ -401,20 +429,20 @@ private fun RecentList(title: String, items: List<Reading>, format: (Reading) ->
 
 /** For blood oxygen and blood pressure: the latest value, then the recent readings. */
 @Composable
-private fun SpotPage(all: List<Reading>, latest: String?, tint: Color, unit: String, format: (Reading) -> String) {
+private fun SpotPage(all: List<Reading>, latest: String?, tint: Color, unit: String, times: Times, now: Long, format: (Reading) -> String) {
     SectionCard {
         Text("Latest", color = MaterialTheme.colorScheme.onSurfaceVariant)
         BigValue(latest ?: "--", if (latest != null) unit else "", tint)
         all.maxByOrNull { it.time }?.let {
-            Text(DateUtils.getRelativeTimeSpanString(it.time).toString(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(times.at(it.time, now) + " · " + DateUtils.getRelativeTimeSpanString(it.time, now, DateUtils.MINUTE_IN_MILLIS), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    RecentList("Recent readings", all.sortedByDescending { it.time }.take(15), format)
+    RecentList("Recent readings", all.sortedByDescending { it.time }.take(15), times, format)
 }
 
 /** For steps, calories and distance: today's total and a bar for each of the last 7 days. */
 @Composable
-private fun DayTotalsPage(all: List<Reading>, today: Double?, tint: Color, unit: String = "", goal: Double? = null, format: (Double) -> String) {
+private fun DayTotalsPage(all: List<Reading>, today: Double?, todayLabel: String, tint: Color, unit: String = "", goal: Double? = null, format: (Double) -> String) {
     val zone = ZoneId.systemDefault()
     val todayDate = LocalDate.now()
     val days = (0..6).map { todayDate.minusDays(it.toLong()) }
@@ -425,7 +453,7 @@ private fun DayTotalsPage(all: List<Reading>, today: Double?, tint: Color, unit:
     }
     val max = (totals.values.maxOrNull() ?: 0.0).coerceAtLeast(today ?: 0.0).coerceAtLeast(1.0)
     SectionCard {
-        Text("Today", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(todayLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
         BigValue(today?.let(format) ?: "--", unit, tint)
     }
     SectionCard {
@@ -583,11 +611,11 @@ private fun GoalCard(title: String, value: String, unit: String, onMinus: () -> 
 private fun hm(hours: Double) = "%d h %02d min".format(hours.toInt(), ((hours - hours.toInt()) * 60).toInt())
 
 @Composable
-private fun SleepGoalCard(nights: List<Reading>, goalMin: Int, setGoal: (Int) -> Unit) {
+private fun SleepGoalCard(nights: List<Reading>, goalMin: Int, setGoal: (Int) -> Unit, times: Times, now: Long) {
     val recent = nights.sortedByDescending { it.time }.take(7)
     val goalH = goalMin / 60.0
     GoalCard("Sleep goal per night", hm(goalH), "tap − or + to change by 30 min", { setGoal(goalMin - 30) }, { setGoal(goalMin + 30) },
-        recent.firstOrNull()?.let { if (it.value >= goalH) "Last night you reached your goal." else "Last night was ${hm(goalH - it.value)} short of your goal." })
+        recent.firstOrNull()?.let { times.night(it.endTime ?: it.time, now) + if (it.value >= goalH) ": goal reached" else ": ${hm(goalH - it.value)} short of your goal" })
     if (recent.isNotEmpty()) {
         val max = maxOf(goalH, recent.maxOf { it.value })
         SectionCard {

@@ -82,14 +82,18 @@ private fun Body(text: String, dim: Boolean = false) = Text(
     color = if (dim) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
 )
 
+/** The report shown last: there at once when the page comes back, so it also keeps its scroll position. */
+private var lastShown: SleepReport? = null
+
 /** The full analysis of last night's sleep. Shown inside a [Page]. */
 @Composable
 fun SleepReportPage(readings: List<Reading>, profile: Profile, goalMin: Int, onProfile: (Profile) -> Unit) {
     var editing by remember { mutableStateOf(false) }
     // Worked out in the background: it goes through all readings several times.
-    var ready by remember { mutableStateOf(false) }
-    val report by produceState<SleepReport?>(null, readings, profile, goalMin) {
+    var ready by remember { mutableStateOf(lastShown != null) }
+    val report by produceState(lastShown, readings, profile, goalMin) {
         value = withContext(Dispatchers.Default) { SleepAnalysis.analyse(readings, profile, goalMin) }
+        lastShown = value
         ready = true
     }
 

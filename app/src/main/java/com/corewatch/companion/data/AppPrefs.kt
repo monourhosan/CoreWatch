@@ -103,6 +103,11 @@ class AppPrefs(context: Context) {
         get() = prefs.getLong("last_complete_sync", 0L)
         set(value) = prefs.edit().putLong("last_complete_sync", value).apply()
 
+    /** The same for the last sync that asked for everything, not only for what was new. */
+    var lastFullSync: Long
+        get() = prefs.getLong("last_full_sync", 0L)
+        set(value) = prefs.edit().putLong("last_full_sync", value).apply()
+
     // ---- reminders ----
 
     var remindMorning: Boolean

@@ -23,8 +23,11 @@ data class TodaySummary(
     val systolic: Int?,
     val diastolic: Int?,
     val battery: Int?,
-    val time: Long = System.currentTimeMillis(),
-)
+    val day: LocalDate = LocalDate.now(),
+) {
+    /** False once midnight has passed: these are yesterday's totals then. */
+    val isToday get() = day == LocalDate.now()
+}
 
 /**
  * Protocol used by OnWear Pro for "Fission" based watches such as the XINJI-C1 / CORE C1.
@@ -47,6 +50,8 @@ class FissionProtocol(
     private val saveBindKey: (String) -> Unit = {},
     /** When the last sync that got every answer started (epoch ms, 0 = never). Decides how far back to ask. */
     private val lastCompleteSync: () -> Long = { 0L },
+    /** When the last complete sync that asked for everything (see [SyncRange.needsFull]) started, 0 = never. */
+    private val lastFullSync: () -> Long = { 0L },
 ) : WatchProtocol {
     override val name = "Fission (OnWear Pro)"
 
@@ -65,6 +70,7 @@ class FissionProtocol(
     // The running sync: which of its requests are still open, and whether one of them was never answered.
     private val syncOpen = mutableSetOf<Int>()
     private var syncMissed = false
+    private var syncFull = false
 
     // Reply being assembled.
     private var replyCmd = 0
@@ -152,31 +158,31 @@ class FissionProtocol(
         lastSyncStart = nowMs
         at("AT+GBS?")
         val now = nowMs / 1000
-        // Whole local days, so the steps day-total can be turned into per-interval counts. Everything since the last
-        // complete sync is asked for again, so days without the phone nearby leave no gap (the watch keeps a week).
-        val daysBack = SyncRange.daysBack(lastCompleteSync(), nowMs, ZoneId.systemDefault())
-        val from = LocalDate.now().minusDays(daysBack).atStartOfDay(ZoneId.systemDefault()).toEpochSecond()
-        link.log("Sync: asking for the last $daysBack day${if (daysBack == 1L) "" else "s"} and today")
+        // Everything since the last complete sync, so days without the phone nearby leave no gap (the watch keeps a week).
+        val zone = ZoneId.systemDefault()
+        val last = lastCompleteSync()
+        syncFull = SyncRange.needsFull(last, lastFullSync(), nowMs, zone)
+        val from = if (syncFull) SyncRange.full(last, nowMs, zone) else SyncRange.quick(last, nowMs, zone)
+        link.log("Sync: asking for ${if (syncFull) "everything" else "what is new"} since ${fmt(from.records)}")
+        link.hurry(true)
         // Screen size and chip type, needed to build watch faces.
         if (screenInfo == null) enqueue(BigRequest(CMD_HARDWARE_INFO, null, null))
         syncMissed = false
         syncOpen.clear()
-        syncOpen += SYNC_COMMANDS
+        // The totals of finished days only change at midnight.
+        syncOpen += if (syncFull) SYNC_COMMANDS else SYNC_COMMANDS - CMD_DAYS_REPORT
         enqueue(BigRequest(CMD_MEASURE_INFO, null, null))
-        enqueue(BigRequest(CMD_HEART_RATE_RECORD, from, now))
-        enqueue(BigRequest(CMD_STEPS_RECORD, from, now))
-        enqueue(BigRequest(CMD_SPO2_RECORD, from, now))
-        enqueue(BigRequest(CMD_BLOOD_PRESSURE_RECORD, from, now))
-        // Workouts: the last 30 days (a workout is only a few hundred bytes), and the final totals of finished days.
-        enqueue(BigRequest(CMD_EXERCISE_REPORT, LocalDate.now().minusDays(30).atStartOfDay(ZoneId.systemDefault()).toEpochSecond(), now))
-        enqueue(BigRequest(CMD_DAYS_REPORT, from, now))
-        // Minute-by-minute heart rate recorded during workouts.
-        enqueue(BigRequest(CMD_EXERCISE_DETAIL, LocalDate.now().minusDays(30).atStartOfDay(ZoneId.systemDefault()).toEpochSecond(), now))
+        enqueue(BigRequest(CMD_HEART_RATE_RECORD, from.records, now))
+        enqueue(BigRequest(CMD_STEPS_RECORD, from.records, now))
+        enqueue(BigRequest(CMD_SPO2_RECORD, from.records, now))
+        enqueue(BigRequest(CMD_BLOOD_PRESSURE_RECORD, from.records, now))
+        // Workouts, and their minute-by-minute heart rate.
+        enqueue(BigRequest(CMD_EXERCISE_REPORT, from.workouts, now))
+        if (syncFull) enqueue(BigRequest(CMD_DAYS_REPORT, from.records, now))
+        enqueue(BigRequest(CMD_EXERCISE_DETAIL, from.workouts, now))
         // Spot measurements taken by hand on the watch (heart rate and SpO2), kept for 60 days on the watch.
-        enqueue(BigRequest(CMD_HAND_MEASURE, LocalDate.now().minusDays(60).atStartOfDay(ZoneId.systemDefault()).toEpochSecond(), now))
-        // Sleep: always the last week, so each night's record (which the watch can still revise in the morning) is refreshed.
-        val sleepFrom = LocalDate.now().minusDays(7).atStartOfDay(ZoneId.systemDefault()).toEpochSecond() - 12 * 3600
-        enqueue(BigRequest(CMD_SLEEP_RECORD, sleepFrom, now))
+        enqueue(BigRequest(CMD_HAND_MEASURE, from.hand, now))
+        enqueue(BigRequest(CMD_SLEEP_RECORD, from.sleep, now))
         // The most recent night, which the watch may not have filed in its history yet.
         enqueue(BigRequest(CMD_CUR_SLEEP_RECORD, null, null))
     }
@@ -332,7 +338,7 @@ class FissionProtocol(
         handler.removeCallbacks(requestTimeout)
         inFlight = null
         syncPartDone(r.cmd, answered = true)
-        handler.postDelayed({ if (inFlight == null) sendNext() }, 150)
+        handler.postDelayed({ if (inFlight == null) sendNext() }, REQUEST_GAP_MS)
     }
 
     /** Ticks off one request of the running sync; the last one says whether the sync got everything. */
@@ -341,7 +347,8 @@ class FissionProtocol(
         if (!answered) syncMissed = true
         if (syncOpen.isEmpty()) {
             link.log(if (syncMissed) "Sync finished, but the watch left something out" else "Sync complete in ${System.currentTimeMillis() - lastSyncStart} ms")
-            link.emit(WatchEvent.SyncDone(lastSyncStart, complete = !syncMissed))
+            link.hurry(false)
+            link.emit(WatchEvent.SyncDone(lastSyncStart, complete = !syncMissed, full = syncFull))
         }
     }
 
@@ -655,13 +662,22 @@ class FissionProtocol(
         when (cmd) {
             CMD_HARDWARE_INFO or 0x8000 -> decodeHardwareInfo(c)
             CMD_MEASURE_INFO or 0x8000 -> decodeMeasureInfo(c)
-            CMD_HEART_RATE_RECORD or 0x8000 -> forBlocks(c, 76) { o ->
-                val t0 = le(c, o, 4)
-                val step = le(c, o + 8, 2) * 60L
-                for (i in 0 until 60) {
-                    val v = c[o + 16 + i].toInt() and 0xFF
-                    if (v != 0 && v != 0xFF) readings += reading("hr", ReadingType.HEART_RATE, t0 + i * step, v.toDouble())
+            // One sample every 10 minutes. 0 = the watch looked but found no pulse (not worn), FF = still to come.
+            CMD_HEART_RATE_RECORD or 0x8000 -> {
+                val now = System.currentTimeMillis() / 1000
+                val samples = mutableListOf<Pair<Long, Int>>()
+                forBlocks(c, 76) { o ->
+                    val t0 = le(c, o, 4)
+                    val step = le(c, o + 8, 2) * 60L
+                    for (i in 0 until 60) {
+                        val t = t0 + i * step
+                        val v = c[o + 16 + i].toInt() and 0xFF
+                        if (v == 0xFF) continue
+                        if (t <= now) samples += t to v
+                        if (v != 0) readings += reading("hr", ReadingType.HEART_RATE, t, v.toDouble())
+                    }
                 }
+                WornRule.worn(samples)?.let { link.emit(WatchEvent.Worn(it)) }
             }
             CMD_STEPS_RECORD or 0x8000 -> {
                 // Each sample is the running step total since local midnight; turn it into per-interval counts.
@@ -890,6 +906,10 @@ class FissionProtocol(
         // then today's 10-minute measurement arrays. Only the clearly identified totals are used; the latest
         // heart rate / SpO2 / blood pressure come from the history records instead.
         if (c.size < 16) return
+        val dayStart = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toEpochSecond()
+        val now = System.currentTimeMillis() / 1000
+        // Around midnight the counters still hold yesterday's total for a few minutes (they reset with the 00:10 sample).
+        if (now - dayStart < 15 * 60) return
         val s = TodaySummary(
             steps = le(c, 4, 4).toInt(),
             calories = le(c, 8, 4).toInt(),
@@ -906,11 +926,7 @@ class FissionProtocol(
         link.emit(WatchEvent.Summary(s))
 
         // Keep today's totals as day-long readings so they reach Health Connect (updated in place each sync).
-        val dayStart = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toEpochSecond()
-        val now = System.currentTimeMillis() / 1000
-        val day = LocalDate.now().toString()
-        // Around midnight the counters still hold yesterday's total for a few minutes (they reset with the 00:10 sample).
-        if (now - dayStart < 15 * 60) return
+        val day = s.day.toString()
         val list = mutableListOf<Reading>()
         if (s.calories > 0) list += Reading(id = "kc-$day", type = ReadingType.CALORIES, time = dayStart * 1000, endTime = now * 1000, value = s.calories.toDouble())
         if (s.distanceM > 0) list += Reading(id = "di-$day", type = ReadingType.DISTANCE, time = dayStart * 1000, endTime = now * 1000, value = s.distanceM.toDouble())
@@ -937,6 +953,9 @@ class FissionProtocol(
 
     companion object {
         private const val SYNC_INTERVAL_MS = 5 * 60_000L
+
+        /** Pause between two requests. */
+        private const val REQUEST_GAP_MS = 20L
 
         private fun u(short: String): UUID = UUID.fromString("c2e6$short-e966-1000-8000-bef9c223df6a")
         val SERVICE: UUID = u("ffb0")

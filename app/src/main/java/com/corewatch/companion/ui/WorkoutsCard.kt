@@ -17,24 +17,20 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.corewatch.companion.data.Reading
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-
-private val whenFmt = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm")
 
 /** Workouts the watch recorded, newest first. [workouts] are EXERCISE readings. */
 @Composable
 fun WorkoutsCard(workouts: List<Reading>) {
     val sorted = workouts.filter { it.workout != null }.sortedByDescending { it.time }
-    var showAll by remember { mutableStateOf(false) }
+    var showAll by rememberSaveable { mutableStateOf(false) }
+    val times = rememberTimes()
     val shown = if (showAll) sorted else sorted.take(3)
 
     SectionCard {
@@ -56,7 +52,7 @@ fun WorkoutsCard(workouts: List<Reading>) {
             shown.forEachIndexed { i, r ->
                 if (i > 0) HorizontalDivider()
                 val w = r.workout!!
-                val start = Instant.ofEpochMilli(r.time).atZone(ZoneId.systemDefault()).format(whenFmt)
+                val start = times.full(r.time)
                 val min = r.value.toLong()
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

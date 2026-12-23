@@ -95,4 +95,59 @@ object SyncRange {
         val to = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         return (ChronoUnit.DAYS.between(from, to) + 1).coerceIn(1, MAX_DAYS)
     }
+
+    /**
+     * Once a day everything is asked for again, as a safety net; the syncs in between only ask for what is new. The day
+     * starts half an hour late here, because the watch files the finished day a few minutes after midnight.
+     */
+    fun needsFull(lastComplete: Long, lastFull: Long, now: Long, zone: ZoneId): Boolean {
+        if (lastComplete !in 1..now || lastFull !in 1..now) return true
+        fun day(t: Long) = Instant.ofEpochMilli(t).atZone(zone).minusMinutes(30).toLocalDate()
+        return day(lastFull) != day(now)
+    }
+
+    fun full(lastComplete: Long, now: Long, zone: ZoneId): SyncFrom {
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        fun daysAgo(n: Long) = today.minusDays(n).atStartOfDay(zone).toEpochSecond()
+        return SyncFrom(
+            // Whole local days, so the steps day-total can be turned into per-interval counts.
+            records = daysAgo(daysBack(lastComplete, now, zone)),
+            workouts = daysAgo(30),
+            hand = daysAgo(60),
+            sleep = daysAgo(7) - 12 * 3600,
+        )
+    }
+
+    /**
+     * What is new since [lastComplete]. The watch answers with whole blocks of up to 10 hours around the time asked for.
+     * Two hours extra keep the previous step count in reach; workouts and measurements by hand get a day, because it is
+     * not known whether the watch looks at their start or their end.
+     */
+    fun quick(lastComplete: Long, now: Long, zone: ZoneId): SyncFrom {
+        val last = lastComplete / 1000
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        return SyncFrom(
+            records = last - 2 * 3600,
+            workouts = last - 24 * 3600,
+            hand = last - 24 * 3600,
+            // Last night: the watch can still revise it in the morning.
+            sleep = today.minusDays(1).atTime(12, 0).atZone(zone).toEpochSecond(),
+        )
+    }
+}
+
+/** Start of each time range one sync asks for (epoch seconds). */
+data class SyncFrom(val records: Long, val workouts: Long, val hand: Long, val sleep: Long)
+
+/** Whether the watch is on the wrist, from its automatic heart-rate samples (one every 10 minutes). */
+object WornRule {
+    /**
+     * [samples] = (time, heart rate); 0 means the watch looked but found no pulse. One 0 can be a bad reading, two in a
+     * row at the end mean that it is off the wrist. Null when there is too little to tell.
+     */
+    fun worn(samples: List<Pair<Long, Int>>): Boolean? {
+        // The last sample of a day is there twice; the copy at the end of the old block is always 0.
+        val byTime = samples.groupBy({ it.first }, { it.second }).mapValues { it.value.max() }.toSortedMap().values.toList()
+        return if (byTime.size < 2) null else byTime.takeLast(2).any { it > 0 }
+    }
 }

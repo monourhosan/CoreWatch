@@ -10,6 +10,8 @@ interface WatchLink {
     val deviceAddress: String? get() = null
     /** Largest write that fits in one packet (ATT MTU - 3). */
     val maxWrite: Int get() = 20
+    /** Faster packets for a transfer, at the cost of some battery. Switch it off again when done. */
+    fun hurry(on: Boolean) {}
 }
 
 /** What the watch says about its screen, needed to build a watch face for it. */

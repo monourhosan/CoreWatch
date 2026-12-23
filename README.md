@@ -18,6 +18,25 @@ new chat. Start a new chat with: *"Read README.md in D:\All App\watch and contin
 
 ## Status (23 Dec 2026)
 
+**23 Dec (later): faster sync, times on every reading, "not worn", tabs keep their place.**
+- **Quick and full syncs:** once a day (from 00:30, or when the last sync is too old) a sync asks for everything, as before.
+  The syncs in between only ask for what is new since the last complete one, with some overlap: 2 hours for the
+  10-minute records, 24 hours for workouts and measurements by hand, last night for sleep (`SyncRange.quick`). The pause
+  between two requests went from 150 to 20 ms, and the link runs at high priority during a sync (`WatchLink.hurry`).
+  Measured on the phone (debug build): a quick sync takes 1.1-2.6 s, a full one 4.6-4.9 s (before 5.9 s for every sync).
+  A full sync after several quick ones found nothing new, so the quick ones miss nothing. Cold start is still 0.7-0.8 s in
+  the release build, and the idle My Watch page draws nothing.
+- **Times:** every tile and page says when its value was measured, with the phone's own 12 or 24-hour clock (`ui/Times.kt`).
+  A total says "Today until 6:10 PM" when the last sync is more than 30 minutes ago. A night only counts as "last night"
+  when it ended today. Before, yesterday's steps could still be shown as today's after midnight.
+- **Not worn:** the watch stores a 0 when it looks for a pulse and finds none. Two in a row at the end mean that it is off
+  the wrist (`WornRule`); My Watch and the heart tile then say "Not worn".
+- **My Watch, "Heart":** always showed "--", because this watch sends no live heart rate. It now shows the latest reading.
+- **Tabs keep their open page, scroll position and search** (`SaveableStateProvider` in `MainActivity`). Tapping the open
+  tab again leads to its front page, and then to the top.
+- **Heart rate every 5 minutes is not possible.** Tried on the watch: it refuses the setting and stays at 10 minutes. See
+  "Extra record probe", 0207.
+
 **23 Dec: data fixes, reconnecting, speed, reminders (version 1.1).**
 - **Storage:** readings moved from one JSON file (rewritten on every change, capped at 20,000) to SQLite
   (`data/ReadingDb.kt`, `databases/readings.db`). The old file is imported once and kept as
@@ -25,7 +44,7 @@ new chat. Start a new chat with: *"Read README.md in D:\All App\watch and contin
   sent to Health Connect again when its content really changed (`ReadingMerge`).
 - **Day totals:** calories and distance of finished days now come from the days report (0x0110). Before, a day kept
   whatever total the last sync of that day had seen, so days could be far too low. Today's total still comes from 0x0102.
-- **No gaps:** a sync asks for everything since the last *complete* sync (`SyncRange`, 1 to 7 days; the watch keeps about a
+- **No gaps:** a full sync asks for everything since the last *complete* sync (`SyncRange`, 1 to 7 days; the watch keeps about a
   week). A request that gets no reply is asked once more; if it fails again the sync does not count as complete.
 - **Sleep report:** the "time to fall asleep" was removed from score, text and Health Connect notes. The watch never
   measured it (a night's record always starts asleep). Nights already in Health Connect were rewritten once.
@@ -251,7 +270,7 @@ $env:JAVA_HOME="C:\Program Files\Android\openjdk\jdk-21.0.8"; .\gradlew.bat asse
 & 'D:\Android\Sdk\platform-tools\adb.exe' install -r app\build\outputs\apk\debug\app-debug.apk
 ```
 
-- **Tests:** `.\gradlew.bat testDebugUnitTest` (merge rules, days report, sync range, sleep score, reminder rules). They run on
+- **Tests:** `.\gradlew.bat testDebugUnitTest` (merge rules, days report, sync range, worn or not, times, sleep score, reminder rules). They run on
   the PC. Never run `connectedAndroidTest` on the user's phone: it uninstalls the app and deletes the readings.
 - **For everyday use install the release build:** `.\gradlew.bat assembleRelease`, then
   `app\build\outputs\apk\release\app-release.apk`. It is minified (about 4.5 MB instead of 62 MB) and much faster. It is signed with this PC's
@@ -261,7 +280,9 @@ $env:JAVA_HOME="C:\Program Files\Android\openjdk\jdk-21.0.8"; .\gradlew.bat asse
 - `local.properties` needs `sdk.dir=` and `dfu.key=` (see "How OnWear installs a market face"). Without the key the app builds, but cannot
   install faces.
 - The SDK is at `D:\Android\Sdk`. Visual Studio's SDK in `C:\Program Files (x86)\Android\android-sdk` also works when
-  `buildToolsVersion` is set to the version it has (37.0.0).
+  `buildToolsVersion` is set to the version it has (37.0.0). `assembleRelease` and lint then stop with
+  `For input string: "37.0"` because of its folder `platforms\android-37.0`; point `sdk.dir` to a folder with only
+  `platforms\android-36`, `build-tools` and `platform-tools` (links to the real ones are enough).
 - Drive D: is an external USB drive that dropped out during a build on 23 Dec. Commit and push often.
 - Phone: connected over USB with USB debugging on. Its id is shown by `adb devices`.
 - Read the app log, i.e. everything the watch and the app send (`-v raw` gives full hex lines):
@@ -312,10 +333,11 @@ watch.
 | `CoreWatchApp.kt` | `WatchHub`, one per process: owns link, readings, reminders and Health Connect sync; handles all watch events; one-time repairs |
 | `MainActivity.kt` | Permissions, tabs (My Watch / Face Gallery / Health), the debug broadcast receiver |
 | `AppViewModel.kt` | State of the screens on top of `WatchHub`, settings, workout control, face library and installs, CSV export, the (UI-less, debug-only) face editor |
+| `ui/Times.kt` | How the screens say when something was measured; the clock that keeps "today" and "5 min ago" true |
 | `ui/Theme.kt` | Light and dark colour scheme and accent colours |
 | `ble/WatchBleClient.kt` | Search, connect, background wait and retries (`ConnState`), MTU 247, GATT operation queue (logs which request got no answer), log. `WatchEvent` |
 | `ble/WatchLinkService.kt` | Foreground service that keeps the app running while linked or waiting; `Restart` starts it after a phone restart or app update |
-| `ble/DaysReport.kt` | Final totals of finished days (0x0110) and `SyncRange` (how far back a sync asks) |
+| `ble/DaysReport.kt` | Final totals of finished days (0x0110) `SyncRange` (what a full and a quick sync ask for) and `WornRule` (on the wrist or not) |
 | `reminders/*` | `ReminderRules` (when, tested on the PC) and `Reminders` (notifications, bedtime alarm) |
 | `sleep/SleepAnalysis.kt` | The sleep score and report |
 | `ble/WatchProtocol.kt` | `WatchLink` and `WatchProtocol` interfaces, `ScreenInfo` |
@@ -406,14 +428,14 @@ The reply starts with a 20-byte header: cmd | 0x8000 at [6..8] and the content l
 |---|---|
 | 0x0101 hardware info | 148 bytes, see below |
 | 0x0102 today | On fw 4150 (400 bytes): time [0:4], steps [4:8], **kcal** [8:12], metres [12:16]. The other fields are unreliable and not used. |
-| 0x0180 HR | 76-byte blocks: t0 [0:4], interval minutes [8:10], 60 × 1-byte samples at 16+i (0 and 255 are invalid) |
+| 0x0180 HR | 76-byte blocks: t0 [0:4], interval minutes [8:10], 60 × 1-byte samples at 16+i. 0 = the watch found no pulse (not worn), 255 = that time is still to come. The block that starts at 20:10 ends with an extra 0 for 00:10, which the next block has as well. |
 | 0x0181 steps | 256-byte blocks: t0, interval, count [10:12]. Samples are u32 at 16+4i and hold the **running total since local midnight**. The 00:00 sample still holds the previous day's total, so the app assigns it with day(t-1) and converts totals to per-interval deltas. |
 | 0x0182 SpO2 | 136-byte blocks, 1 byte at 16+2i |
 | 0x0183 BP | 136-byte blocks: systolic at 16+2i, diastolic at 17+2i |
 | 0x0113 sleep history | Records of 224 bytes (byte[4]==0) or 824. Little-endian: record time [0:4], version [4], has-nap [5], nap segment index [6], start [8:12], end [12:16], deep min [16:18], light min [18:20], REM min [20:22], resting HR [22] (0 on this watch), segment count [23], then segments at 24+4i: **stage** [0] (0 awake, 1 light, 2 deep, 3 REM), minutes [2:4]. Segments run back to back from start. From OnWear `BigDataParseManage.parseSleepRecords`; stage map from OnWear `HealthDataWriter.mapSleepTypeToHealthConnect`. |
 | 0x0117 current sleep | No time range (like 0x0102). One record in the same layout: the latest night, which may not be in 0x0113 yet. |
 
-The app requests these one at a time (8 s timeout) on connect and every 5 min. It also syncs when asked, at most once per 20 s. A sync reaches back to the last complete one (1 to 7 days); sleep always asks for the last 7 days.
+The app requests these one at a time (8 s timeout) on connect and every 5 min. It also syncs when asked, at most once per 20 s. A full sync (once a day) reaches back to the last complete one (1 to 7 days) and asks for 7 days of sleep, 30 days of workouts and 60 days of measurements by hand; the others are quick syncs (see Status, 23 Dec). The watch always answers with whole blocks around the time asked for.
 
 ### Hardware info 0x0101 (verified on this watch)
 
@@ -435,7 +457,7 @@ Strings: [24:32] hardware version "B-V1.00", [32:40] firmware "V0.05", [48:72] n
 
 ### Workouts 0x0115 and days report 0x0110 (decoded 18 Dec, verified on this watch)
 
-Both are requested in every sync (`requestSync`): workouts for the last 30 days, the days report for the sync range.
+Workouts are requested in every sync (`requestSync`), the days report only in the daily full one.
 
 **Exercise report 0x0115**: 256 bytes per workout, little-endian. `[8:12]` begin, `[12:16]` end (also at `[0:4]`), `[16:20]` seconds (= end − begin, verified),
 `[20:24]` steps, `[24:28]` kcal, `[28:32]` metres, `[36]` sport code, `[37]` max HR, `[38]` min HR, `[39]` average HR.
@@ -465,12 +487,13 @@ bound) sends 13 read-only requests (`FissionProtocol.probe()`) and logs each rep
 | 0187 stress, 0188 air pressure, 0189 blood components, 018A blood glucose, 0252 system function switch, 0104 sport list | **Not supported.** The reply header is `0x6xxx` (e.g. `6187`) with length 0, not `0x8xxx`. (This reading of `0x6xxx` is an inference, but it was the same for every command the SDK lists that this firmware lacks.) |
 | 0110 days report, 0115 exercise report | **Decoded**, see the section above. 0114 exercise list (20-byte records: end, begin, begin, end, sport code) only repeats 0115. |
 | 0111 hours report (8736 B) | Reply with data, not decoded. By OnWear's bean it is steps, kcal and distance only (adds nothing). |
-| 0204 HRlev algo, 0207 HR check para (`0000A0050A000100`), 020B HR warn para (`000000000001071C1A0C120006000000`) | Reply with settings data, not decoded. These are the heart-rate measuring interval and alert thresholds, which the app could read and later set (0307 / 030B style set commands, unverified). |
+| 0207 HR check para (`0000A0050A000100`) | **Decoded 23 Dec** (OnWear `HrDetectPara`), little-endian: start [0:2] and end [2:4] in minutes of the day, **interval in minutes [4:6]**, on [6]. Command 0307 sets it: a header with length 8, then `00 08` and the 8 bytes (`FissionSdkBleManage.setHrDetectPara`). Writing the same 10 minutes back is confirmed with a header `8307` that repeats the length, with nothing after it. **An interval of 5 is refused** (`D307`) and the watch stays at 10. OnWear itself only ever sends 10. |
+| 0204 HRlev algo, 020B HR warn para (`000000000001071C1A0C120006000000`) | Reply with settings data (alert thresholds), not decoded. The commands that set them are unverified. |
 | 0112 sleep report | Reply header `8112`, no data. |
 
 So this watch has no stress, barometer or glucose records, and the SDK has no body temperature, HRV or ECG record at
 all. Done since: exercise sessions and the daily report. Still open: per-workout detail (0184 exercise detail, GPS 02xx,
-the speed floats in 0115), and reading and tuning the HR interval and alert settings (0204, 0207, 020B, set commands unverified).
+the speed floats in 0115), and the alert settings (0204, 020B, set commands unverified).
 The probe now covers only 0119, 0207, 020B and 0204; the other commands in the table above were checked once and are gone from it. 0118 is now decoded in the normal sync.
 
 ### Face upload: how OnWear chooses the format
@@ -662,7 +685,6 @@ point and the Bluetooth image order are untested.
 5. Optional:
    - live HR / steps / battery fields via extra table entries (SP_HEARTBEAT 11, SP_STEPS 127, SP_BATTERYLEVEL100 27). Unverified.
    - an alarm instead of the wake lock for the regular sync (see Status, 23 Dec)
-   - keep the time on every reading, notice when the watch was not worn, and read (later set) the heart-rate interval
    - check the new thumbnail gallery on the phone
 
 ---

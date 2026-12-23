@@ -43,6 +43,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val battery get() = hub.battery
     val watchSyncedAt get() = hub.watchSyncedAt
     val liveHeartRate get() = hub.liveHeartRate
+    val worn get() = hub.worn
     val healthState: StateFlow<HealthState> get() = hub.healthState
     val messages: SharedFlow<String> get() = hub.messages
     private fun say(text: String) = hub.say(text)
@@ -298,7 +299,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun currentFaceData(): FaceData {
-        val s = todaySummary.value
+        val s = todaySummary.value?.takeIf { it.isToday }
         val stored = repo.data.value
         val steps = s?.steps ?: stored.since(ReadingType.STEPS, todayStart()).sumOf { it.value }.toInt().takeIf { it > 0 }
         val kcal = s?.calories ?: stored.since(ReadingType.CALORIES, todayStart()).sumOf { it.value }.toInt().takeIf { it > 0 }
