@@ -23,6 +23,7 @@ import com.corewatch.companion.health.HealthConnectManager
 import com.corewatch.companion.insights.Goals
 import com.corewatch.companion.insights.Insights
 import com.corewatch.companion.insights.InsightsBuilder
+import com.corewatch.companion.island.Island
 import com.corewatch.companion.reminders.Nudges
 import com.corewatch.companion.reminders.Reminders
 import com.corewatch.companion.sleep.Profile
@@ -81,6 +82,9 @@ class WatchHub(private val app: Application) {
     /** What the user writes down: water, food, mood, medicines and so on. */
     val logs = LogRepository(app, scope)
     val nudges = Nudges(app, this)
+
+    /** Messages around the phone's camera while other apps are in front. */
+    val island = Island(app, prefs)
     val ble = WatchBleClient(
         app,
         FissionProtocol(
@@ -183,6 +187,7 @@ class WatchHub(private val app: Application) {
                     logs.saveDays(x.days.dropLast(1).filter { it.hasData })
                     nudges.onInsights(x)
                     TodayWidget.update(app, x)
+                    island.setSteps(x.today.steps / x.goals.steps.coerceAtLeast(1).toFloat())
                 }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else Log.e("CoreWatch", "Couldn't work out the insights", it) }
             }
         }

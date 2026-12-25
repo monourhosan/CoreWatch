@@ -129,6 +129,7 @@ class MainActivity : ComponentActivity() {
                             "heart" -> vm.hub.nudges.showTest("heart")
                             "week" -> vm.hub.nudges.showWeek()
                             "alarm" -> vm.hub.nudges.ring()
+                            "alarm_wrist" -> vm.hub.nudges.ring(onWrist = true)
                             "morning" -> com.corewatch.companion.sleep.SleepAnalysis.lastNight(vm.repo.data.value.all)?.let(vm.hub::analyse)?.let(r::showMorning)
                         }
                         return

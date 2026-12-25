@@ -5,6 +5,7 @@ import com.corewatch.companion.insights.Goals
 import com.corewatch.companion.insights.Body
 import com.corewatch.companion.insights.Journal
 import com.corewatch.companion.insights.Sex
+import com.corewatch.companion.island.IslandSettings
 import com.corewatch.companion.reminders.NudgeSettings
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -210,6 +211,11 @@ class AppPrefs(context: Context) {
             .putBoolean("nudge_heart", v.heart).putInt("nudge_heart_high", v.heartHigh).putBoolean("nudge_week", v.week)
             .putBoolean("nudge_cheer", v.cheer).putBoolean("nudge_buzz", v.buzz)
             .putBoolean("alarm_on", v.alarm).putInt("alarm_minute", v.alarmMinute).putInt("alarm_days", v.alarmDays).apply()
+
+    /** The island around the camera. */
+    var island: IslandSettings
+        get() = IslandSettings().let { d -> IslandSettings(prefs.getBoolean("island_on", d.on), prefs.getBoolean("island_ring", d.ring), prefs.getInt("island_shift", d.shift)) }
+        set(v) = prefs.edit().putBoolean("island_on", v.on).putBoolean("island_ring", v.ring).putInt("island_shift", v.shift).apply()
 
     /** When a snoozed alarm goes off again (epoch ms), 0 = nothing snoozed. */
     var snoozeUntil: Long

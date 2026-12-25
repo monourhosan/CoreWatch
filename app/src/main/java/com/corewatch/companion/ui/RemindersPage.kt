@@ -41,6 +41,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.corewatch.companion.AppViewModel
 import com.corewatch.companion.data.ReadingType
+import com.corewatch.companion.island.IslandKind
+import com.corewatch.companion.island.IslandMessage
+import com.corewatch.companion.island.IslandRules
 import com.corewatch.companion.reminders.ReminderRules
 import com.corewatch.companion.sleep.SleepAnalysis
 import java.time.ZoneId
@@ -56,6 +59,7 @@ fun RemindersPage(vm: AppViewModel) {
     var picking by remember { mutableStateOf(false) }
 
     NotificationsOffCard()
+    IslandCard(vm)
     AlarmCard(vm)
 
     SectionCard {
@@ -140,6 +144,47 @@ private fun AlarmCard(vm: AppViewModel) {
         }
     }
     if (picking) TimeDialog("Wake me at", n.alarmMinute, { picking = false }) { vm.setNudges(n.copy(alarmMinute = it)); picking = false }
+}
+
+/** Messages that open from the camera hole, like the Dynamic Island of an iPhone. */
+@Composable
+private fun IslandCard(vm: AppViewModel) {
+    val island = vm.hub.island
+    val s by island.settings.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(island.allowed) }
+    // The island is meant for when the app is closed. While this page is open it shows here too, to see what it does.
+    LifecycleResumeEffect(Unit) {
+        allowed = island.allowed
+        island.preview(true)
+        onPauseOrDispose { island.preview(false) }
+    }
+    fun ask() {
+        runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${context.packageName}"))) }
+            .onFailure { vm.hub.say("Open your phone's settings and allow CoreWatch to display over other apps") }
+    }
+    SectionCard {
+        SwitchRow("Island around the camera", "While the app is closed, its messages open from the camera at the top of the screen. The lock screen shows normal notifications.", s.on) {
+            island.set(s.copy(on = it))
+            if (it && !allowed) ask()
+        }
+        if (s.on && !allowed) {
+            Text("Android has to allow this first: find CoreWatch in the list and switch on \"Display over other apps\".", color = MaterialTheme.colorScheme.error)
+            Button(onClick = ::ask) { Text("Allow") }
+        }
+        if (s.on && allowed) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            SwitchRow("Step ring", "A thin ring around the camera fills up until you reach your step goal.", s.ring) { island.set(s.copy(ring = it)) }
+            if (s.ring) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Doesn't fit the camera?", Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = { island.set(s.copy(shift = s.shift - 1)) }, enabled = s.shift > -IslandRules.SHIFT_MAX) { Text("Higher") }
+                OutlinedButton(onClick = { island.set(s.copy(shift = s.shift + 1)) }, enabled = s.shift < IslandRules.SHIFT_MAX) { Text("Lower") }
+            }
+            OutlinedButton(onClick = {
+                island.show(IslandMessage(0, IslandKind.GOAL, "This is the island", "Tap it to open the app, or swipe it up to close it.", listOf("Nice" to {})) {}, test = true)
+            }) { Text("Try it") }
+        }
+    }
 }
 
 /** Reminders through the day. */

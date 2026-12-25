@@ -15,8 +15,8 @@ android {
         applicationId = "com.corewatch.companion"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
         // The watch maker's DFU key is not stored in the repo: put `dfu.key=<64 hex chars>` in local.properties.
         val props = Properties().apply {
             rootProject.file("local.properties").takeIf { it.exists() }?.reader()?.use { load(it) }

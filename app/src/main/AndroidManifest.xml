@@ -28,6 +28,8 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <!-- The ringing alarm shows its Stop and Snooze buttons over the lock screen. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- The island: messages around the camera while other apps are in front. Off until the user allows it. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <!-- Health Connect: data this app writes -->
     <uses-permission android:name="android.permission.health.WRITE_HEART_RATE" />

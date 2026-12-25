@@ -169,7 +169,8 @@ private fun Home(
     val workout = SettingRow("Workout", "Start, pause and stop on the watch", Icons.Filled.FitnessCenter, Color(0xFF30D158)) { open("workout") }
     val health = SettingRow("Health", "Heart rate, sleep, steps and Health Connect", Icons.Filled.MonitorHeart, Color(0xFFFF375F)) { onOpenHealth() }
     val nudges by vm.nudges.collectAsStateWithLifecycle()
-    val remindersOn = listOfNotNull("alarm ${com.corewatch.companion.sleep.SleepAnalysis.clockOfMinutes(nudges.alarmMinute)}".takeIf { nudges.alarm }, "morning summary".takeIf { reminders.morning }, "watch battery".takeIf { reminders.battery }, "bedtime".takeIf { reminders.bedtime }, "time to move".takeIf { nudges.move }, "water".takeIf { nudges.water })
+    val island by vm.hub.island.settings.collectAsStateWithLifecycle()
+    val remindersOn = listOfNotNull("alarm ${com.corewatch.companion.sleep.SleepAnalysis.clockOfMinutes(nudges.alarmMinute)}".takeIf { nudges.alarm }, "morning summary".takeIf { reminders.morning }, "watch battery".takeIf { reminders.battery }, "bedtime".takeIf { reminders.bedtime }, "time to move".takeIf { nudges.move }, "water".takeIf { nudges.water }, "island around the camera".takeIf { island.on })
     val remind = SettingRow("Reminders and alarm", remindersOn.joinToString().replaceFirstChar { it.uppercase() }.ifEmpty { "Off" }, Icons.Filled.Notifications, Color(0xFFFF9F0A)) { open("reminders") }
     val look = SettingRow("Appearance", when (mode) { 1 -> "Light"; 2 -> "Dark"; else -> "Follows the phone" }, Icons.Filled.Brightness6, Color(0xFF0A84FF)) { open("appearance") }
     val general = SettingRow("General", "Connection, device info and packet log", Icons.Filled.Settings, Color(0xFF8E8E93)) { open("general") }

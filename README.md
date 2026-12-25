@@ -18,6 +18,16 @@ new chat. Start a new chat with: *"Read README.md in D:\All App\watch and contin
 
 ## Status (25 Dec 2026)
 
+**25 Dec: the island around the camera (version 1.3).** While the app is closed, its own messages open from the camera hole, like the Dynamic
+Island of an iPhone (`island/`). Of four ways (window over other apps, accessibility service, Android 16 Live Updates, picture-in-picture) the user
+chose the first. Switch: My Watch > Reminders and alarm. It needs "Display over other apps" (`SYSTEM_ALERT_WINDOW`).
+- Two windows: a small ring around the camera (steps against the goal) and the message, which exists only while it is open. Android draws the clock
+  and status icons above such windows, so the message opens *below* the status bar, joined to the camera by a neck.
+- The normal notification is always posted as well: for the lock screen, sideways, Do Not Disturb, and apps that hide overlays (Android's Settings).
+- **No `FLAG_NOT_TOUCHABLE` on the ring:** Android draws such windows at 80%, and the black turns grey.
+- **Alarm:** when the watch buzzes and the phone is in use, Stop and Snooze are in the island. When the phone itself rings, `AlarmActivity` opens;
+  with this permission Android lets it do so from the background too.
+- The phone reports the camera hole only as a box as high as the status bar, so its exact height is a guess: "Higher" and "Lower" move the ring.
 **25 Dec: the Today tab, with the features of the big fitness apps (version 1.2).** The user asked to study the best five tracker apps and build
 their features. Compared: Google Health, Garmin Connect, Samsung Health, WHOOP and Zepp. The app now opens on a new tab, **Today**
 (`ui/TodayScreen.kt`); all calculations are plain Kotlin in `insights/` and tested on the PC (77 unit tests in all).
@@ -370,7 +380,7 @@ $env:JAVA_HOME="$HOME\jdk-21"; .\gradlew.bat assembleDebug -q --console=plain
 
 - **JDK:** Microsoft OpenJDK 21, unpacked to `jdk-21` in the user folder on 25 Dec (the earlier one in Program Files is gone). Two Gradle runs at
   the same time in this folder break each other. `--configuration-cache --build-cache` makes builds much faster.
-- **Tests:** `.\gradlew.bat testDebugUnitTest` (merge rules, days report, sync range, worn or not, times, sleep score, reminder rules, all scores, timers, foods). They run on
+- **Tests:** `.\gradlew.bat testDebugUnitTest` (merge rules, days report, sync range, worn or not, times, sleep score, reminder rules, all scores, timers, foods, when the island shows). They run on
   the PC. Never run `connectedAndroidTest` on the user's phone: it uninstalls the app and deletes the readings.
 - **For everyday use install the release build:** `.\gradlew.bat assembleRelease`, then
   `app\build\outputs\apk\release\app-release.apk`. It is minified (about 4.5 MB instead of 62 MB) and much faster. It is signed with this PC's
@@ -407,7 +417,7 @@ $env:JAVA_HOME="$HOME\jdk-21"; .\gradlew.bat assembleDebug -q --console=plain
 - `--es char <uuid> --ez read true` reads a characteristic once; the value appears in the log as `R <char> <hex>`.
 - The phone must be **unlocked** for any of this: on a locked Oppo/Realme phone the app is frozen.
 - `--ez health_sync true` runs a Health Connect sync.
-- `--es reminder morning` (or `battery`, `bedtime`, `move`, `water`, `heart`, `week`) shows that reminder now; `alarm` really rings.
+- `--es reminder morning` (or `battery`, `bedtime`, `move`, `water`, `heart`, `week`) shows that reminder now; `alarm` really rings, `alarm_wrist` buzzes the watch even when nobody wears it. With another app in front they come in the island.
 - `--ez widget true` draws the home screen widget into `files/widget.png`.
 - `am start -n com.corewatch.companion/.MainActivity --es page <key>` opens a page of the Today tab (also in the release build); keys in `TodayScreen.kt`.
 - `--es char <uuid> --es hex <hex>` (or `--es text <ascii>`) writes raw bytes to a characteristic.
@@ -443,6 +453,7 @@ watch.
 | `ble/DaysReport.kt` | Final totals of finished days (0x0110) `SyncRange` (what a full and a quick sync ask for) and `WornRule` (on the wrist or not) |
 | `reminders/*` | `ReminderRules` and `Reminders` (morning, battery, bedtime); `NudgeRules` and `Nudges` (alarm, medicines, water, move, high heart rate, week, badges); `AlarmActivity` (Stop and Snooze, also over the lock screen) |
 | `insights/*` | `HeartMath` (zones, load, stress, VO2max), `DayFacts` (one summary per day), `Scores` (readiness, training, vitals, sleep plan, energy), `Progress` (records, badges, challenges, journal, cycle), `Insights` (puts it together, advice, trends) |
+| `island/*` | `IslandRules` (when it shows, how long, where the camera is; tested on the PC), `Island` (the two windows), `IslandCard` (the drawing) |
 | `train/Training.kt` | Guided workouts, plans, timer, breathing, food list |
 | `data/Logs.kt` | What the user enters, badges and day summaries (`logs.db`) |
 | `report/Report.kt`, `widget/TodayWidget.kt` | The 7 or 30-day report with PDF; the home screen widget |
