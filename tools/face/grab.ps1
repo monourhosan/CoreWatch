@@ -1,5 +1,5 @@
 # grab.ps1 <id> : on an OnWear face detail page, taps Sync Watch Faces, waits for the new ota.bin and the install,
-# then copies the face file to scratchpad\market\<id>.bin
+# then copies the face file to %TEMP%\corewatch-faces\market\<id>.bin
 param([string]$id)
 $adb='D:\Android\Sdk\platform-tools\adb.exe'
 $s="$env:TEMP\corewatch-faces"

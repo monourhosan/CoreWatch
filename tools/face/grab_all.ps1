@@ -48,6 +48,6 @@ foreach ($t in $tiles) {
   $x = & $adb shell cat /sdcard/ui.xml
   if ($x -notmatch "ID: $id") { "could not open $id"; & $adb shell input keyevent KEYCODE_BACK; Start-Sleep 3; continue }
   if ($x -notmatch 'text="Free"' ) { "$id is not free, skipped"; & $adb shell input keyevent KEYCODE_BACK; Start-Sleep 3; continue }
-  & "$s\grab.ps1" $id | Select-Object -Last 1
+  & "$PSScriptRoot\grab.ps1" $id | Select-Object -Last 1
   & $adb shell input keyevent KEYCODE_BACK; Start-Sleep 3
 }
