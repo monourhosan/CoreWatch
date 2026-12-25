@@ -9,6 +9,9 @@ import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.corewatch.companion.ble.ConnState
+import com.corewatch.companion.data.LogEntry
+import com.corewatch.companion.data.LogKind
+import com.corewatch.companion.data.Medicine
 import com.corewatch.companion.data.ReadingType
 import com.corewatch.companion.face.DefaultFaces
 import com.corewatch.companion.face.DialBuilder
@@ -20,6 +23,8 @@ import com.corewatch.companion.face.warm
 import com.corewatch.companion.face.WatchFace
 import com.corewatch.companion.face.WatchFaceRenderer
 import com.corewatch.companion.face.WatchFaceStore
+import com.corewatch.companion.insights.Sex
+import com.corewatch.companion.reminders.NudgeSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -64,6 +69,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun resumeWorkout() = ble.protocol.controlSport(activeSport.value, 3)
     fun stopWorkout() = ble.protocol.controlSport(activeSport.value, 0)
     fun refreshWorkoutState() = ble.protocol.querySportState()
+
+    /** True while a guided workout has started a recording on the watch, so that leaving its page can stop it. */
+    private var guided = false
+    /** Starts a recording for a guided workout. One that is already running on the watch is the user's own and stays. */
+    fun startGuided(sport: Int) { if ((sportState.value ?: 0) == 0) { guided = true; startWorkout(sport) } }
+    fun endGuided() { if (guided) { guided = false; stopWorkout() } }
     fun findWatch() = ble.protocol.findWatch()
 
     // ---------- Settings ----------
@@ -79,18 +90,57 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     val stepGoal = MutableStateFlow(prefs.stepGoal)
-    fun setStepGoal(v: Int) { val g = v.coerceIn(1000, 50_000); prefs.stepGoal = g; stepGoal.value = g }
+    fun setStepGoal(v: Int) { val g = v.coerceIn(1000, 50_000); prefs.stepGoal = g; stepGoal.value = g; hub.goalsChanged() }
 
     val profile get() = hub.profile
     fun setProfile(p: com.corewatch.companion.sleep.Profile) {
         prefs.ageYears = p.age; prefs.heightCm = p.heightCm; prefs.weightKg = p.weightKg
         profile.value = p
+        hub.goalsChanged()
     }
+    fun setProfile(p: com.corewatch.companion.sleep.Profile, sex: Sex, maxHr: Int) {
+        prefs.sex = sex; prefs.ownMaxHr = maxHr
+        // A weight typed in here is a weighing too, so the weight page shows it.
+        if (p.weightKg > 0 && p.weightKg != profile.value.weightKg) logs.add(LogEntry(LogKind.WEIGHT, System.currentTimeMillis(), Math.round(p.weightKg * 10) / 10.0))
+        setProfile(p)
+    }
+
+    // ---------- Today: scores, log and plans ----------
+
+    val logs get() = hub.logs
+    val insights get() = hub.insights
+    val goals get() = hub.goals
+    fun setWaterGoal(ml: Int) { prefs.waterGoal = ml.coerceIn(500, 6000); hub.goalsChanged() }
+
+    val kcalGoal = MutableStateFlow(prefs.kcalGoal)
+    fun setKcalGoal(v: Int) { prefs.kcalGoal = v.coerceIn(800, 6000); kcalGoal.value = prefs.kcalGoal }
+    val weightGoal = MutableStateFlow(prefs.weightGoal)
+    fun setWeightGoal(v: Float) { prefs.weightGoal = v; weightGoal.value = v }
+    val glucoseMg = MutableStateFlow(prefs.glucoseMg)
+    fun setGlucoseMg(on: Boolean) { prefs.glucoseMg = on; glucoseMg.value = on }
+
+    fun logWeight(kg: Double, fat: Double?) {
+        logs.add(LogEntry(LogKind.WEIGHT, System.currentTimeMillis(), kg, fat))
+        setProfile(profile.value.copy(weightKg = kg.toFloat()))
+    }
+
+    val medicines = MutableStateFlow(prefs.medicines)
+    fun setMedicines(list: List<Medicine>) { prefs.medicines = list; medicines.value = list; hub.nudges.schedule() }
+
+    val habits = MutableStateFlow(prefs.habits)
+    fun setHabits(list: List<String>) { val l = list.map { it.trim() }.filter { it.isNotEmpty() }.distinct(); prefs.habits = l; habits.value = l }
+
+    val hiddenTools = MutableStateFlow(prefs.hiddenTools)
+    fun setHiddenTools(s: Set<String>) { prefs.hiddenTools = s; hiddenTools.value = s }
+
+    val nudges = MutableStateFlow(prefs.nudges)
+    fun setNudges(s: NudgeSettings) { prefs.nudges = s; nudges.value = s; hub.nudges.schedule() }
 
     val sleepGoalMin get() = hub.sleepGoalMin
     fun setSleepGoalMin(v: Int) {
         val g = v.coerceIn(240, 720)
         prefs.sleepGoalMin = g; sleepGoalMin.value = g
+        hub.goalsChanged()
         hub.reminders.scheduleBedtime()
     }
 
@@ -106,6 +156,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         prefs.remindMorning = s.morning; prefs.remindBattery = s.battery; prefs.remindBedtime = s.bedtime
         prefs.wakeMinute = Math.floorMod(s.wakeMinute, 1440)
         _reminders.value = readReminders()
+        hub.goalsChanged()
         hub.reminders.scheduleBedtime()
     }
 

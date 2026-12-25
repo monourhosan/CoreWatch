@@ -76,7 +76,7 @@ import com.corewatch.companion.face.FacePreviews
 import com.corewatch.companion.face.MarketFaces
 import com.corewatch.companion.face.rememberFacePreview
 
-private class SettingRow(
+internal class SettingRow(
     val title: String,
     val subtitle: String?,
     val icon: ImageVector,
@@ -95,6 +95,8 @@ fun MyWatchScreen(
     withBluetooth: (() -> Unit) -> Unit,
     onOpenHealth: () -> Unit,
     onOpenGallery: () -> Unit,
+    openPage: String? = null,
+    onPageOpened: () -> Unit = {},
     goHome: Boolean = false,
     onHome: () -> Unit = {},
 ) {
@@ -103,11 +105,12 @@ fun MyWatchScreen(
     val frontScroll = rememberScrollState()
     BackHandler(enabled = page != null) { page = null }
     GoHome(goHome, onHome) { if (page != null) page = null else frontScroll.animateScrollTo(0) }
+    LaunchedEffect(openPage) { if (openPage != null) { page = "reminders"; onPageOpened() } }
 
     when (page) {
         "clock" -> Page("Clock", modifier, { page = null }) { ClockPage(vm) }
         "workout" -> Page("Workout", modifier, { page = null }) { WorkoutPage(vm) }
-        "reminders" -> Page("Reminders", modifier, { page = null }) { RemindersPage(vm) }
+        "reminders" -> Page("Reminders and alarm", modifier, { page = null }) { RemindersPage(vm) }
         "appearance" -> Page("Appearance", modifier, { page = null }) { AppearancePage(vm) }
         "general" -> Page("General", modifier, { page = null }, scroll = false) {
             DeviceScreen(vm = vm, withBluetooth = withBluetooth, showTitle = false)
@@ -165,8 +168,9 @@ private fun Home(
     val find = SettingRow("Find My Watch", "Makes the watch buzz", Icons.Filled.NotificationsActive, Color(0xFFFF453A)) { vm.findWatch() }
     val workout = SettingRow("Workout", "Start, pause and stop on the watch", Icons.Filled.FitnessCenter, Color(0xFF30D158)) { open("workout") }
     val health = SettingRow("Health", "Heart rate, sleep, steps and Health Connect", Icons.Filled.MonitorHeart, Color(0xFFFF375F)) { onOpenHealth() }
-    val remindersOn = listOfNotNull("morning summary".takeIf { reminders.morning }, "watch battery".takeIf { reminders.battery }, "bedtime".takeIf { reminders.bedtime })
-    val remind = SettingRow("Reminders", remindersOn.joinToString().replaceFirstChar { it.uppercase() }.ifEmpty { "Off" }, Icons.Filled.Notifications, Color(0xFFFF9F0A)) { open("reminders") }
+    val nudges by vm.nudges.collectAsStateWithLifecycle()
+    val remindersOn = listOfNotNull("alarm ${com.corewatch.companion.sleep.SleepAnalysis.clockOfMinutes(nudges.alarmMinute)}".takeIf { nudges.alarm }, "morning summary".takeIf { reminders.morning }, "watch battery".takeIf { reminders.battery }, "bedtime".takeIf { reminders.bedtime }, "time to move".takeIf { nudges.move }, "water".takeIf { nudges.water })
+    val remind = SettingRow("Reminders and alarm", remindersOn.joinToString().replaceFirstChar { it.uppercase() }.ifEmpty { "Off" }, Icons.Filled.Notifications, Color(0xFFFF9F0A)) { open("reminders") }
     val look = SettingRow("Appearance", when (mode) { 1 -> "Light"; 2 -> "Dark"; else -> "Follows the phone" }, Icons.Filled.Brightness6, Color(0xFF0A84FF)) { open("appearance") }
     val general = SettingRow("General", "Connection, device info and packet log", Icons.Filled.Settings, Color(0xFF8E8E93)) { open("general") }
     val groups = listOf(listOf(clock, find, workout), listOf(health, remind, look, general))
@@ -208,7 +212,7 @@ private fun Home(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (state == ConnState.CONNECTED) { StatusDot(Teal, size = 7.dp); Spacer(Modifier.width(6.dp)) }
                 Text(
-                    if (state == ConnState.WAITING) "Waiting for the watch · tap it to wake it" else state.label + (battery?.let { " · Battery $it%" } ?: ""),
+                    if (address.isEmpty()) "No watch chosen yet · open General below" else if (state == ConnState.WAITING) "Waiting for the watch · tap it to wake it" else state.label + (battery?.let { " · Battery $it%" } ?: ""),
                     color = if (state == ConnState.CONNECTED) Teal else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -323,7 +327,7 @@ private fun Home(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(name ?: "CORE C1 (XINJI-C1)", fontWeight = FontWeight.SemiBold)
-                    Text(address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(address.ifEmpty { "Not chosen yet: General > Scan nearby" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(state.label, color = if (state == ConnState.CONNECTED) Teal else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
@@ -378,7 +382,7 @@ fun FaceThumb(face: MarketFaces.Face, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun SettingGroup(rows: List<SettingRow>) {
+internal fun SettingGroup(rows: List<SettingRow>) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
         shape = RoundedCornerShape(18.dp),

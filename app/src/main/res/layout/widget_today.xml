@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:gravity="center"
+    android:orientation="horizontal"
+    android:padding="10dp">
+
+    <LinearLayout style="@style/WidgetColumn">
+        <TextView android:id="@+id/w_ready" style="@style/WidgetValue" />
+        <TextView style="@style/WidgetLabel" android:text="@string/widget_ready" />
+    </LinearLayout>
+
+    <LinearLayout style="@style/WidgetColumn">
+        <TextView android:id="@+id/w_energy" style="@style/WidgetValue" />
+        <TextView style="@style/WidgetLabel" android:text="@string/widget_energy" />
+    </LinearLayout>
+
+    <LinearLayout style="@style/WidgetColumn">
+        <TextView android:id="@+id/w_steps" style="@style/WidgetValue" />
+        <TextView android:id="@+id/w_steps_label" style="@style/WidgetLabel" android:text="@string/widget_steps" />
+    </LinearLayout>
+
+    <LinearLayout style="@style/WidgetColumn">
+        <TextView android:id="@+id/w_sleep" style="@style/WidgetValue" />
+        <TextView style="@style/WidgetLabel" android:text="@string/widget_sleep" />
+    </LinearLayout>
+</LinearLayout>

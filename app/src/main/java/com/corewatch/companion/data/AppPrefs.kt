@@ -1,12 +1,20 @@
 package com.corewatch.companion.data
 
 import android.content.Context
+import com.corewatch.companion.insights.Goals
+import com.corewatch.companion.insights.Body
+import com.corewatch.companion.insights.Journal
+import com.corewatch.companion.insights.Sex
+import com.corewatch.companion.reminders.NudgeSettings
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 class AppPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("corewatch", Context.MODE_PRIVATE)
 
+    /** Bluetooth address of the user's watch, empty until they have chosen one on the General page. */
     var watchAddress: String
-        get() = prefs.getString("watch_address", DEFAULT_WATCH_ADDRESS) ?: DEFAULT_WATCH_ADDRESS
+        get() = prefs.getString("watch_address", null).orEmpty()
         set(value) = prefs.edit().putString("watch_address", value.trim().uppercase()).apply()
 
     var autoSync: Boolean
@@ -141,8 +149,87 @@ class AppPrefs(context: Context) {
     var lastBattery: Int
         get() = prefs.getInt("last_battery", -1)
         set(value) = prefs.edit().putInt("last_battery", value).apply()
-    companion object {
-        /** XINJI-C1 / CORE C1, firmware V0.05 4150, UI 4150-01 */
-        const val DEFAULT_WATCH_ADDRESS = "AA:BB:CC:DD:EE:FF"
-    }
+
+    // ---- goals and details for the Today tab ----
+
+    var sex: Sex
+        get() = Sex.entries.getOrElse(prefs.getInt("sex", 0)) { Sex.UNSET }
+        set(value) = prefs.edit().putInt("sex", value.ordinal).apply()
+
+    /** The user's own highest heart rate, 0 = work it out from the age. */
+    var ownMaxHr: Int
+        get() = prefs.getInt("own_max_hr", 0)
+        set(value) = prefs.edit().putInt("own_max_hr", value).apply()
+
+    var waterGoal: Int
+        get() = prefs.getInt("water_goal", 2000)
+        set(value) = prefs.edit().putInt("water_goal", value).apply()
+
+    var kcalGoal: Int
+        get() = prefs.getInt("kcal_goal", 2000)
+        set(value) = prefs.edit().putInt("kcal_goal", value).apply()
+
+    /** 0 = no goal. */
+    var weightGoal: Float
+        get() = prefs.getFloat("weight_goal", 0f)
+        set(value) = prefs.edit().putFloat("weight_goal", value).apply()
+
+    /** Blood sugar in mg/dL instead of mmol/L. It is always stored in mmol/L. */
+    var glucoseMg: Boolean
+        get() = prefs.getBoolean("glucose_mg", false)
+        set(value) = prefs.edit().putBoolean("glucose_mg", value).apply()
+
+    var medicines: List<Medicine>
+        get() = prefs.getString("medicines", null)?.let { runCatching { Json.decodeFromString<List<Medicine>>(it) }.getOrNull() }.orEmpty()
+        set(value) = prefs.edit().putString("medicines", Json.encodeToString(value)).apply()
+
+    /** What the journal asks about. */
+    var habits: List<String>
+        get() = prefs.getString("habits", null)?.split('\n')?.filter { it.isNotBlank() } ?: Journal.DEFAULT_HABITS
+        set(value) = prefs.edit().putString("habits", value.joinToString("\n")).apply()
+
+    /** Pages the user took off the Today tab. */
+    var hiddenTools: Set<String>
+        get() = prefs.getString("hidden_tools", "").orEmpty().split('\n').filter { it.isNotBlank() }.toSet()
+        set(value) = prefs.edit().putString("hidden_tools", value.joinToString("\n")).apply()
+
+    val goals: Goals get() = Goals(Body(ageYears, sex, heightCm, weightKg, ownMaxHr), stepGoal, sleepGoalMin, wakeMinute, waterGoal)
+
+    // ---- reminders by the clock and by what the watch measures ----
+
+    var nudges: NudgeSettings
+        get() = NudgeSettings().let { d ->
+            NudgeSettings(
+                prefs.getBoolean("nudge_move", d.move), prefs.getBoolean("nudge_water", d.water), prefs.getInt("nudge_water_every", d.waterEveryMin),
+                prefs.getBoolean("nudge_heart", d.heart), prefs.getInt("nudge_heart_high", d.heartHigh), prefs.getBoolean("nudge_week", d.week),
+                prefs.getBoolean("nudge_cheer", d.cheer), prefs.getBoolean("nudge_buzz", d.buzz),
+                prefs.getBoolean("alarm_on", d.alarm), prefs.getInt("alarm_minute", d.alarmMinute), prefs.getInt("alarm_days", d.alarmDays),
+            )
+        }
+        set(v) = prefs.edit().putBoolean("nudge_move", v.move).putBoolean("nudge_water", v.water).putInt("nudge_water_every", v.waterEveryMin)
+            .putBoolean("nudge_heart", v.heart).putInt("nudge_heart_high", v.heartHigh).putBoolean("nudge_week", v.week)
+            .putBoolean("nudge_cheer", v.cheer).putBoolean("nudge_buzz", v.buzz)
+            .putBoolean("alarm_on", v.alarm).putInt("alarm_minute", v.alarmMinute).putInt("alarm_days", v.alarmDays).apply()
+
+    /** When a snoozed alarm goes off again (epoch ms), 0 = nothing snoozed. */
+    var snoozeUntil: Long
+        get() = prefs.getLong("snooze_until", 0L)
+        set(value) = prefs.edit().putLong("snooze_until", value).apply()
+
+    var lastMoveShown: String?
+        get() = prefs.getString("last_move_shown", null)
+        set(value) = prefs.edit().putString("last_move_shown", value).apply()
+
+    var lastHeartShown: Long
+        get() = prefs.getLong("last_heart_shown", 0L)
+        set(value) = prefs.edit().putLong("last_heart_shown", value).apply()
+
+    var lastGoalShown: String?
+        get() = prefs.getString("last_goal_shown", null)
+        set(value) = prefs.edit().putString("last_goal_shown", value).apply()
+
+    /** False until badges were worked out once: the ones from before that are not announced. */
+    var badgesStarted: Boolean
+        get() = prefs.getBoolean("badges_started", false)
+        set(value) = prefs.edit().putBoolean("badges_started", value).apply()
 }

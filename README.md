@@ -16,7 +16,31 @@ new chat. Start a new chat with: *"Read README.md in D:\All App\watch and contin
 
 ---
 
-## Status (23 Dec 2026)
+## Status (25 Dec 2026)
+
+**25 Dec: the Today tab, with the features of the big fitness apps (version 1.2).** The user asked to study the best five tracker apps and build
+their features. Compared: Google Health, Garmin Connect, Samsung Health, WHOOP and Zepp. The app now opens on a new tab, **Today**
+(`ui/TodayScreen.kt`); all calculations are plain Kotlin in `insights/` and tested on the PC (77 unit tests in all).
+- **Body:** readiness (sleep score, night heart rate, yesterday's effort, sleep debt), energy through the day, stress (from heart rate at rest),
+  vitals against the user's own 30-day range, tonight's sleep plan, VO2max and fitness age, cycle calendar (hidden when the sex is male).
+- **Train:** effort 0-21 and training load against the usual week, heart-rate zones, recovery time, 12 guided workouts, 3 plans (5 km, strength,
+  stretching), interval timer, strength log, details of each workout (zones, training effect, heart-rate recovery).
+- **Track:** water, food (55 dishes, own entries), weight, mood and habits with their effect on sleep, medicines, blood sugar, breathing.
+- **Progress:** trends up to a year, calendar, records, 26 badges, challenges against oneself, 7 or 30-day report (also PDF), rule-based coach.
+- **Reminders:** alarm on the wrist (the phone rings when the watch isn't linked or worn), time to move, water, high heart rate, medicines,
+  weekly report, goals. A home screen widget.
+- **Storage:** `databases/logs.db` holds what the user enters, the badges and one summary per day (`DayFacts`), so trends reach further back than
+  the 120 days of readings in memory. It isn't sent to Health Connect.
+- **Not possible with this watch:** ECG, HRV, skin temperature, breathing rate, body composition, GPS. **Left out on purpose:** friends and
+  leaderboards, an AI coach, food photos and barcodes (they need a server or an outside database). **Not built yet:** routes with the phone's
+  GPS, writing water, weight and food to Health Connect.
+- **Rules worth knowing:** zones, load and stress count from the *median* resting rate of 14 days, because single days jump around too much. Sleep
+  under 3 hours is no night (`SleepAnalysis.isNight`): the watch already reports the first part of a night while its wearer is still asleep.
+- **Realme/Oppo delays "exact" alarms.** `setExactAndAllowWhileIdle` came 3.5 minutes late for a reminder set 5 minutes ahead: the system gives it a
+  window of 75% of the waiting time. `setAlarmClock` came after 0.06 s, so the alarm and the medicines use that; water and the weekly report don't.
+- **Checked on the phone:** every page (eight of them also in dark), logging and deleting, a guided workout, PDF, all reminders, the watch buzz, the alarm
+  screen, the release build. **Not tested:** the alarm on a locked phone, spoken cues (the phone was muted), a guided workout recorded on the watch, the
+  widget on a real home screen (only drawn into a picture), cycle and plans over real weeks.
 
 **24 Dec: Chinese weekday names repaired in all generated faces.** They had been garbled (wrong encoding in `facelib.py`) since 21 Dec; only
 visible with the watch set to Chinese. 129 faces rebuilt from source and compared image by image with the old files: 123 differ only in
@@ -316,7 +340,8 @@ these files; market faces come ready-made from its server. See Next steps.
 
 | Tab | What it does |
 |---|---|
-| **My Watch** | Link status and battery, Sync now, Find watch, My Faces, and rows for Clock (12/24 h), Find My Watch, Workout, Health, **Reminders**, Appearance (light/dark) and General (address, connect, device info, packet log). |
+| **Today** | Opens first. Readiness, effort and sleep, advice for the day, quick logging, steps by hour, energy, and lists that lead to all pages above. "Choose what to show" hides what isn't needed. |
+| **My Watch** | Link status and battery, Sync now, Find watch, My Faces, and rows for Clock (12/24 h), Find My Watch, Workout, Health, **Reminders and alarm**, Appearance (light/dark) and General (address, connect, device info, packet log). |
 | **Face Gallery** | The faces this watch accepts, with filter chips, search and favourites. Tap one for a big preview, then Install (about 15 s, the watch restarts into it) or Delete. **Import** adds face files. |
 | **Health** | Today's rings, then a tile for each kind of data; each opens its own page. Sleep report, weekly summary, Health Connect (access, sync, CSV export). |
 ### Placeholders and what stays live on the watch
@@ -336,14 +361,16 @@ The app no longer has ready-made or editor faces (removed 18 Dec): this watch on
 ## Building, installing and testing
 
 ```powershell
-$env:JAVA_HOME="C:\Program Files\Android\openjdk\jdk-21.0.8"; .\gradlew.bat assembleDebug -q --console=plain
+$env:JAVA_HOME="$HOME\jdk-21"; .\gradlew.bat assembleDebug -q --console=plain
 ```
 
 ```powershell
 & 'D:\Android\Sdk\platform-tools\adb.exe' install -r app\build\outputs\apk\debug\app-debug.apk
 ```
 
-- **Tests:** `.\gradlew.bat testDebugUnitTest` (merge rules, days report, sync range, worn or not, times, sleep score, reminder rules). They run on
+- **JDK:** Microsoft OpenJDK 21, unpacked to `jdk-21` in the user folder on 25 Dec (the earlier one in Program Files is gone). Two Gradle runs at
+  the same time in this folder break each other. `--configuration-cache --build-cache` makes builds much faster.
+- **Tests:** `.\gradlew.bat testDebugUnitTest` (merge rules, days report, sync range, worn or not, times, sleep score, reminder rules, all scores, timers, foods). They run on
   the PC. Never run `connectedAndroidTest` on the user's phone: it uninstalls the app and deletes the readings.
 - **For everyday use install the release build:** `.\gradlew.bat assembleRelease`, then
   `app\build\outputs\apk\release\app-release.apk`. It is minified (about 4.5 MB instead of 62 MB) and much faster. It is signed with this PC's
@@ -380,13 +407,16 @@ $env:JAVA_HOME="C:\Program Files\Android\openjdk\jdk-21.0.8"; .\gradlew.bat asse
 - `--es char <uuid> --ez read true` reads a characteristic once; the value appears in the log as `R <char> <hex>`.
 - The phone must be **unlocked** for any of this: on a locked Oppo/Realme phone the app is frozen.
 - `--ez health_sync true` runs a Health Connect sync.
-- `--es reminder morning` (or `battery`, `bedtime`) shows that reminder now.
+- `--es reminder morning` (or `battery`, `bedtime`, `move`, `water`, `heart`, `week`) shows that reminder now; `alarm` really rings.
+- `--ez widget true` draws the home screen widget into `files/widget.png`.
+- `am start -n com.corewatch.companion/.MainActivity --es page <key>` opens a page of the Today tab (also in the release build); keys in `TodayScreen.kt`.
 - `--es char <uuid> --es hex <hex>` (or `--es text <ascii>`) writes raw bytes to a characteristic.
 
 **Important quirk:** after a restart of the app, a reinstall or a Bluetooth disconnect, the watch often stops advertising
 until someone **taps it to wake it**. The app waits for it in the background and links by itself when it shows up.
 
 Before using this app, unbind the watch in OnWear Pro. A watch only talks to one app at a time.
+No watch address is built in: choose yours once under My Watch > General > Scan nearby, and the app remembers it.
 
 ---
 
@@ -404,14 +434,19 @@ watch.
 | File | Purpose |
 |---|---|
 | `CoreWatchApp.kt` | `WatchHub`, one per process: owns link, readings, reminders and Health Connect sync; handles all watch events; one-time repairs |
-| `MainActivity.kt` | Permissions, tabs (My Watch / Face Gallery / Health), the debug broadcast receiver |
+| `MainActivity.kt` | Permissions, tabs (Today / My Watch / Face Gallery / Health), the debug broadcast receiver |
 | `AppViewModel.kt` | State of the screens on top of `WatchHub`, settings, workout control, face library and installs, CSV export, the (UI-less, debug-only) face editor |
 | `ui/Times.kt` | How the screens say when something was measured; the clock that keeps "today" and "5 min ago" true |
 | `ui/Theme.kt` | Light and dark colour scheme and accent colours |
 | `ble/WatchBleClient.kt` | Search, connect, background wait and retries (`ConnState`), MTU 247, GATT operation queue (logs which request got no answer), log. `WatchEvent` |
 | `ble/WatchLinkService.kt` | Foreground service that keeps the app running while linked or waiting; `Restart` starts it after a phone restart or app update |
 | `ble/DaysReport.kt` | Final totals of finished days (0x0110) `SyncRange` (what a full and a quick sync ask for) and `WornRule` (on the wrist or not) |
-| `reminders/*` | `ReminderRules` (when, tested on the PC) and `Reminders` (notifications, bedtime alarm) |
+| `reminders/*` | `ReminderRules` and `Reminders` (morning, battery, bedtime); `NudgeRules` and `Nudges` (alarm, medicines, water, move, high heart rate, week, badges); `AlarmActivity` (Stop and Snooze, also over the lock screen) |
+| `insights/*` | `HeartMath` (zones, load, stress, VO2max), `DayFacts` (one summary per day), `Scores` (readiness, training, vitals, sleep plan, energy), `Progress` (records, badges, challenges, journal, cycle), `Insights` (puts it together, advice, trends) |
+| `train/Training.kt` | Guided workouts, plans, timer, breathing, food list |
+| `data/Logs.kt` | What the user enters, badges and day summaries (`logs.db`) |
+| `report/Report.kt`, `widget/TodayWidget.kt` | The 7 or 30-day report with PDF; the home screen widget |
+| `ui/TodayScreen.kt`, `BodyPages`, `TrackPages`, `TrainPages`, `ProgressPages`, `Kit` | The Today tab, its pages, and the charts and dialogs they share |
 | `sleep/SleepAnalysis.kt` | The sleep score and report |
 | `ble/WatchProtocol.kt` | `WatchLink` and `WatchProtocol` interfaces, `ScreenInfo` |
 | `ble/FissionProtocol.kt` | **The watch protocol:** handshake and bind, sync queue, all decoders, hardware info, face upload |

@@ -93,7 +93,7 @@ class Reminders(private val context: Context, private val prefs: AppPrefs) {
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        fun base() = Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_launcher).setContentIntent(open).setAutoCancel(true)
+        fun base() = Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_notify).setContentIntent(open).setAutoCancel(true)
         // On a locked screen that hides private content only the app's name shows, not the health data.
         val public = base().setContentTitle("CoreWatch").setContentText("New reminder").build()
         manager.notify(

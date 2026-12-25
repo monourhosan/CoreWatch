@@ -72,7 +72,7 @@ class WatchLinkService : Service() {
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("CoreWatch")
             .setContentText(text)
             .setContentIntent(open)

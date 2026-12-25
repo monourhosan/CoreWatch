@@ -364,7 +364,7 @@ private fun HealthTile(
 private val dayFmt = SimpleDateFormat("EEE d MMM", Locale.getDefault())
 
 @Composable
-private fun BigValue(value: String, unit: String, tint: Color) {
+internal fun BigValue(value: String, unit: String, tint: Color) {
     Row(verticalAlignment = Alignment.Bottom) {
         Text(value, fontSize = 52.sp, fontWeight = FontWeight.Bold, color = tint)
         Text(" $unit", Modifier.padding(bottom = 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -405,7 +405,7 @@ private fun HeartPage(bpm: Int?, live: Boolean, measured: String?, notWorn: Bool
 }
 
 @Composable
-private fun Stat(label: String, value: String) {
+internal fun Stat(label: String, value: String) {
     Column {
         Text(value, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -593,7 +593,7 @@ private fun ProgressRing(progress: Float, color: Color, value: String, label: St
 }
 
 @Composable
-private fun GoalCard(title: String, value: String, unit: String, onMinus: () -> Unit, onPlus: () -> Unit, note: String?) {
+internal fun GoalCard(title: String, value: String, unit: String, onMinus: () -> Unit, onPlus: () -> Unit, note: String?) {
     SectionCard {
         Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -638,10 +638,10 @@ private fun SleepGoalCard(nights: List<Reading>, goalMin: Int, setGoal: (Int) ->
 }
 
 @Composable
-private fun SummaryRow(label: String, value: String) {
+internal fun SummaryRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth()) {
         Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, fontWeight = FontWeight.SemiBold)
+        Text(value, Modifier.padding(start = 12.dp), fontWeight = FontWeight.SemiBold)
     }
 }
 

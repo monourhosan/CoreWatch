@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Today
 import androidx.compose.material.icons.filled.Watch
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
@@ -23,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.corewatch.companion.ui.FloatingTabBar
 import com.corewatch.companion.ui.MyWatchScreen
 import com.corewatch.companion.ui.TabItem
+import com.corewatch.companion.ui.TodayScreen
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -49,7 +51,7 @@ class MainActivity : ComponentActivity() {
 
     private var afterBluetoothReady: (() -> Unit)? = null
 
-    /** The Health page a tapped reminder wants to open. */
+    /** The page a tapped reminder or the widget wants to open. */
     private var requestedPage by mutableStateOf<String?>(null)
 
     private val blePermissions: Array<String> =
@@ -110,12 +112,23 @@ class MainActivity : ComponentActivity() {
             val receiver = object : android.content.BroadcastReceiver() {
                 override fun onReceive(c: android.content.Context, i: Intent) {
                     if (i.getBooleanExtra("health_sync", false)) { vm.syncHealth(); return }
+                    // adb ... --ez widget true: saves the home screen widget as files/widget.png.
+                    if (i.getBooleanExtra("widget", false)) {
+                        val d = resources.displayMetrics.density
+                        openFileOutput("widget.png", MODE_PRIVATE).use { com.corewatch.companion.widget.TodayWidget.picture(this@MainActivity, vm.insights.value, (320 * d).toInt(), (90 * d).toInt()).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                        return
+                    }
                     // adb ... --es reminder morning|battery|bedtime: shows that reminder now, to see how it looks.
                     i.getStringExtra("reminder")?.let { kind ->
                         val r = vm.hub.reminders
                         when (kind) {
                             "battery" -> r.showBattery(20)
                             "bedtime" -> r.showBedtime()
+                            "move" -> vm.hub.nudges.showTest("move")
+                            "water" -> vm.hub.nudges.showTest("water")
+                            "heart" -> vm.hub.nudges.showTest("heart")
+                            "week" -> vm.hub.nudges.showWeek()
+                            "alarm" -> vm.hub.nudges.ring()
                             "morning" -> com.corewatch.companion.sleep.SleepAnalysis.lastNight(vm.repo.data.value.all)?.let(vm.hub::analyse)?.let(r::showMorning)
                         }
                         return
@@ -189,11 +202,12 @@ class MainActivity : ComponentActivity() {
                 var home by remember { mutableIntStateOf(-1) }
                 // Each tab keeps its open page, scroll position and search while another one is shown.
                 val kept = rememberSaveableStateHolder()
-                LaunchedEffect(requestedPage) { if (requestedPage != null) tab = 2 }
+                LaunchedEffect(requestedPage) { requestedPage?.let { tab = tabOf(it) } }
                 val snackbar = remember { SnackbarHostState() }
                 LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
                 val tabs = remember {
                     listOf(
+                        TabItem("Today", Icons.Filled.Today),
                         TabItem("My Watch", Icons.Filled.Watch),
                         TabItem("Face Gallery", Icons.Filled.Palette),
                         TabItem("Health", Icons.Filled.Favorite),
@@ -209,16 +223,27 @@ class MainActivity : ComponentActivity() {
                     val onHome = { home = -1 }
                     kept.SaveableStateProvider(tab) {
                         when (tab) {
-                            0 -> MyWatchScreen(
+                            TODAY -> TodayScreen(
                                 vm = vm,
                                 modifier = m,
-                                withBluetooth = ::withBluetooth,
-                                onOpenHealth = { tab = 2; home = 2 },
-                                onOpenGallery = { tab = 1 },
+                                openPage = requestedPage?.takeIf { tabOf(it) == TODAY },
+                                onPageOpened = { requestedPage = null },
+                                onHealthPage = { requestedPage = it },
                                 goHome = goHome,
                                 onHome = onHome,
                             )
-                            1 -> WatchFaceScreen(
+                            MY_WATCH -> MyWatchScreen(
+                                vm = vm,
+                                modifier = m,
+                                withBluetooth = ::withBluetooth,
+                                onOpenHealth = { tab = HEALTH; home = HEALTH },
+                                onOpenGallery = { tab = GALLERY },
+                                openPage = requestedPage?.takeIf { tabOf(it) == MY_WATCH },
+                                onPageOpened = { requestedPage = null },
+                                goHome = goHome,
+                                onHome = onHome,
+                            )
+                            GALLERY -> WatchFaceScreen(
                                 vm = vm,
                                 modifier = m,
                                 onConnect = { withBluetooth { vm.connectWatch() } },
@@ -230,7 +255,7 @@ class MainActivity : ComponentActivity() {
                                 modifier = m,
                                 onConnect = { withBluetooth { vm.connectWatch() } },
                                 onRequestHealthAccess = ::requestHealthAccess,
-                                openPage = requestedPage,
+                                openPage = requestedPage?.takeIf { tabOf(it) == HEALTH },
                                 onPageOpened = { requestedPage = null },
                                 goHome = goHome,
                                 onHome = onHome,
@@ -259,7 +284,21 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        /** Intent extra: the Health page to open (used by reminders). */
+        private const val TODAY = 0
+        private const val MY_WATCH = 1
+        private const val GALLERY = 2
+        private const val HEALTH = 3
+
+        private fun tabOf(page: String) = when (page) {
+            com.corewatch.companion.reminders.Reminders.PAGE_SLEEP_REPORT -> HEALTH
+            "alarm" -> MY_WATCH
+            else -> TODAY
+        }
+
+        /** Intent extra: the page to open (used by reminders and the widget). */
         const val EXTRA_PAGE = "page"
+
+        /** Value of [EXTRA_PAGE] for the front page of the Today tab. */
+        const val PAGE_TODAY = "today"
     }
 }

@@ -23,6 +23,12 @@
     <!-- Pick up the watch link again after the phone restarts -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- The wake-up alarm and medicine reminders have to come on time -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <!-- The ringing alarm shows its Stop and Snooze buttons over the lock screen. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+
     <!-- Health Connect: data this app writes -->
     <uses-permission android:name="android.permission.health.WRITE_HEART_RATE" />
     <uses-permission android:name="android.permission.health.WRITE_STEPS" />
@@ -37,6 +43,10 @@
     <queries>
         <package android:name="com.google.android.apps.healthdata" />
         <package android:name="com.fitbit.FitbitMobile" />
+        <!-- Spoken cues in guided workouts -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <application
@@ -58,6 +68,13 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".reminders.AlarmActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity="" />
+
         <service
             android:name=".ble.WatchLinkService"
             android:exported="false"
@@ -75,6 +92,34 @@
         <receiver
             android:name=".reminders.Reminders$Bedtime"
             android:exported="false" />
+
+        <receiver
+            android:name=".reminders.Nudges$Receiver"
+            android:exported="false" />
+
+        <!-- The home-screen widget -->
+        <receiver
+            android:name=".widget.TodayWidget"
+            android:exported="false"
+            android:label="CoreWatch today">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/today_widget" />
+        </receiver>
+
+        <!-- Lets the user share the report the app has just made, and nothing else -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_files" />
+        </provider>
 
         <!-- Shown by Health Connect when the user asks why this app wants access (Android 13 and lower) -->
         <activity

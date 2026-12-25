@@ -132,7 +132,7 @@ object SleepAnalysis {
         return sqrt(v.sumOf { (it - m) * (it - m) } / v.size)
     }
 
-    private fun isNight(r: Reading) = r.type == ReadingType.SLEEP && !r.isNap && r.value * 60 >= MIN_NIGHT_MIN
+    fun isNight(r: Reading) = r.type == ReadingType.SLEEP && !r.isNap && r.value * 60 >= MIN_NIGHT_MIN
 
     /** The newest real night (not a nap, not a short fragment) in [all]; falls back to the newest non-nap session. */
     fun lastNight(all: List<Reading>): Reading? =

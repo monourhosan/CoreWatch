@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -55,6 +56,7 @@ fun RemindersPage(vm: AppViewModel) {
     var picking by remember { mutableStateOf(false) }
 
     NotificationsOffCard()
+    AlarmCard(vm)
 
     SectionCard {
         SwitchRow("Morning summary", "How long and how well you slept, about half an hour after you get up.", s.morning) {
@@ -95,6 +97,8 @@ fun RemindersPage(vm: AppViewModel) {
         )
     }
 
+    NudgeCards(vm)
+
     if (picking) {
         val time = rememberTimePickerState(s.wakeMinute / 60, s.wakeMinute % 60, is24Hour = false)
         AlertDialog(
@@ -106,6 +110,57 @@ fun RemindersPage(vm: AppViewModel) {
             },
             dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/** A wake-up alarm that buzzes the watch, so nobody else wakes up. */
+@Composable
+private fun AlarmCard(vm: AppViewModel) {
+    val n by vm.nudges.collectAsStateWithLifecycle()
+    var picking by remember { mutableStateOf(false) }
+    SectionCard {
+        SwitchRow("Alarm on the watch", "Wakes you by buzzing on your wrist for up to 3 minutes. If the watch isn't connected then, the phone rings.", n.alarm) { vm.setNudges(n.copy(alarm = it)) }
+        if (n.alarm) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(SleepAnalysis.clockOfMinutes(n.alarmMinute), Modifier.weight(1f), fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                OutlinedButton(onClick = { picking = true }) { Text("Change") }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                java.time.DayOfWeek.entries.forEach { d ->
+                    val bit = 1 shl (d.value - 1)
+                    val on = n.alarmDays and bit != 0
+                    androidx.compose.material3.Surface(
+                        onClick = { vm.setNudges(n.copy(alarmDays = n.alarmDays xor bit)) }, shape = androidx.compose.foundation.shape.CircleShape,
+                        color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    ) { androidx.compose.foundation.layout.Box(Modifier.padding(4.dp).width(32.dp).padding(vertical = 6.dp), contentAlignment = Alignment.Center) { Text(d.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.getDefault())) } }
+                }
+            }
+            if (n.alarmDays == 0) Text("Pick at least one day.", color = MaterialTheme.colorScheme.error)
+        }
+    }
+    if (picking) TimeDialog("Wake me at", n.alarmMinute, { picking = false }) { vm.setNudges(n.copy(alarmMinute = it)); picking = false }
+}
+
+/** Reminders through the day. */
+@Composable
+private fun NudgeCards(vm: AppViewModel) {
+    val n by vm.nudges.collectAsStateWithLifecycle()
+    SectionCard {
+        SwitchRow("Time to move", "Shortly before the end of an hour with fewer than 250 steps, from 9 in the morning to 9 at night, while you wear the watch.", n.move) { vm.setNudges(n.copy(move = it)) }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SwitchRow("Drink water", "During the day, until you reach your water goal.", n.water) { vm.setNudges(n.copy(water = it)) }
+        if (n.water) Choices(listOf(60, 90, 120, 180), n.waterEveryMin, { if (it % 60 == 0) "Every ${it / 60} h" else "Every $it min" }) { vm.setNudges(n.copy(waterEveryMin = it)) }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SwitchRow("High heart rate", "When it goes above your limit while you sit still. The watch measures every 10 minutes, so this is no emergency alarm.", n.heart) { vm.setNudges(n.copy(heart = it)) }
+        if (n.heart) Choices(listOf(100, 110, 120, 130, 140), n.heartHigh, { "$it bpm" }) { vm.setNudges(n.copy(heartHigh = it)) }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SwitchRow("Weekly report", "Monday morning at 9.", n.week) { vm.setNudges(n.copy(week = it)) }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SwitchRow("Goals and badges", "When you reach your step goal or earn a badge.", n.cheer) { vm.setNudges(n.copy(cheer = it)) }
+    }
+    SectionCard {
+        SwitchRow("Buzz on the watch too", "For time to move, water and medicines. The watch can only buzz the way it does for Find My Watch.", n.buzz) { vm.setNudges(n.copy(buzz = it)) }
     }
 }
 
@@ -136,7 +191,7 @@ private fun NotificationsOffCard() {
 }
 
 @Composable
-private fun SwitchRow(title: String, text: String, on: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, text: String, on: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
             Text(title, fontSize = 17.sp)

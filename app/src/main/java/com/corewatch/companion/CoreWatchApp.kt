@@ -13,15 +13,23 @@ import com.corewatch.companion.ble.WatchBleClient
 import com.corewatch.companion.ble.WatchEvent
 import com.corewatch.companion.ble.WatchLinkService
 import com.corewatch.companion.data.AppPrefs
+import com.corewatch.companion.data.LogEntry
+import com.corewatch.companion.data.LogKind
+import com.corewatch.companion.data.LogRepository
 import com.corewatch.companion.data.Reading
 import com.corewatch.companion.data.ReadingRepository
 import com.corewatch.companion.data.ReadingType
 import com.corewatch.companion.health.HealthConnectManager
+import com.corewatch.companion.insights.Goals
+import com.corewatch.companion.insights.Insights
+import com.corewatch.companion.insights.InsightsBuilder
+import com.corewatch.companion.reminders.Nudges
 import com.corewatch.companion.reminders.Reminders
 import com.corewatch.companion.sleep.Profile
 import com.corewatch.companion.sleep.SleepAnalysis
 import com.corewatch.companion.sleep.SleepReport
 import com.corewatch.companion.sleep.Verdict
+import com.corewatch.companion.widget.TodayWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,11 +39,15 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 class CoreWatchApp : Application() {
     /** Everything that has to keep working while no screen is open. */
@@ -65,6 +77,10 @@ class WatchHub(private val app: Application) {
     val repo = ReadingRepository(app, scope)
     val health = HealthConnectManager(app)
     val reminders = Reminders(app, prefs)
+
+    /** What the user writes down: water, food, mood, medicines and so on. */
+    val logs = LogRepository(app, scope)
+    val nudges = Nudges(app, this)
     val ble = WatchBleClient(
         app,
         FissionProtocol(
@@ -99,6 +115,14 @@ class WatchHub(private val app: Application) {
     val profile = MutableStateFlow(Profile(prefs.ageYears, prefs.heightCm, prefs.weightKg))
     val sleepGoalMin = MutableStateFlow(prefs.sleepGoalMin)
 
+    val goals = MutableStateFlow(prefs.goals)
+
+    /** To be called after changing anything in [prefs] that [Goals] holds. */
+    fun goalsChanged() { goals.value = prefs.goals }
+
+    /** Scores, trends and advice, worked out again whenever something they depend on changes. Null until the first time. */
+    val insights = MutableStateFlow<Insights?>(null)
+
     val healthState = MutableStateFlow(HealthState(lastSync = prefs.lastSync, autoSync = prefs.autoSync))
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -119,7 +143,7 @@ class WatchHub(private val app: Application) {
             combine(ble.state, faceUploadProgress) { s, p -> s to p }.collect { (s, p) ->
                 when {
                     // Idle for a moment only (just started, or switching) when a link is wanted: leave the service alone.
-                    s == ConnState.IDLE -> if (!prefs.linkWanted) WatchLinkService.stop()
+                    s == ConnState.IDLE -> if (!linkWanted) WatchLinkService.stop()
                     p != null -> WatchLinkService.show(app, "Sending watch face… $p%", busy = true)
                     s == ConnState.CONNECTED -> WatchLinkService.show(app, "Connected to ${ble.connectedName.value ?: "your watch"}", busy = true)
                     s == ConnState.WAITING -> WatchLinkService.show(app, "Waiting for your watch. Tap the watch to wake it.", busy = false)
@@ -137,6 +161,39 @@ class WatchHub(private val app: Application) {
         }
         refreshHealth()
         reminders.scheduleBedtime()
+        nudges.schedule()
+        keepInsightsFresh()
+    }
+
+    private fun keepInsightsFresh() {
+        val builder = InsightsBuilder()
+        // The day goes on without new readings too: the energy curve falls, and at midnight a new day starts.
+        val clock = flow { while (true) { emit(Unit); delay(10 * 60_000L) } }
+        scope.launch {
+            combine(repo.data, logs.data, goals, todaySummary, clock) { d, l, g, s, _ -> Input(d, l, g, s) }.collectLatest { i ->
+                if (!i.data.loaded || !i.logs.loaded) return@collectLatest
+                // A sync brings many batches one after the other; wait for a pause.
+                delay(if (insights.value == null) 0 else 400)
+                runCatching {
+                    val stored = logs.days()
+                    val t0 = System.currentTimeMillis()
+                    val x = withContext(Dispatchers.Default) { builder.build(i.data, i.logs, stored, i.goals, i.live, t0, ZoneId.systemDefault()) }
+                    Log.i("CoreWatch", "Insights over ${x.days.size} days in ${System.currentTimeMillis() - t0} ms")
+                    insights.value = x
+                    logs.saveDays(x.days.dropLast(1).filter { it.hasData })
+                    nudges.onInsights(x)
+                    TodayWidget.update(app, x)
+                }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else Log.e("CoreWatch", "Couldn't work out the insights", it) }
+            }
+        }
+    }
+
+    private class Input(val data: com.corewatch.companion.data.Readings, val logs: com.corewatch.companion.data.Logs, val goals: Goals, val live: TodaySummary?)
+
+    /** Notes down that a medicine planned for [minute] was taken today. Pressing twice doesn't count it twice. */
+    fun takeMedicine(id: String, minute: Int) {
+        val m = prefs.medicines.firstOrNull { it.id == id } ?: return
+        logs.add(LogEntry(LogKind.MEDICINE, System.currentTimeMillis(), value2 = minute.toDouble(), text = m.name, extra = id, id = "med-$id-${LocalDate.now()}-$minute"))
     }
 
     private suspend fun handle(e: WatchEvent) {
@@ -169,6 +226,7 @@ class WatchHub(private val app: Application) {
                 }
                 val nights = repo.data.value.of(ReadingType.SLEEP)
                 withContext(Dispatchers.Default) { reminders.onSynced(nights, ::analyse) }
+                nudges.onSynced()
             }
             is WatchEvent.Worn -> worn.value = e.worn
             is WatchEvent.Info -> Unit
@@ -209,7 +267,11 @@ class WatchHub(private val app: Application) {
         return needed.all { ContextCompat.checkSelfPermission(app, it) == PackageManager.PERMISSION_GRANTED }
     }
 
+    /** There is a watch to link to, and the user has not disconnected it. */
+    private val linkWanted get() = prefs.linkWanted && prefs.watchAddress.isNotEmpty()
+
     fun connect() {
+        if (prefs.watchAddress.isEmpty()) { say("Choose your watch first: My Watch > General > Scan nearby"); return }
         prefs.linkWanted = true
         ble.connect(prefs.watchAddress)
     }
@@ -222,7 +284,7 @@ class WatchHub(private val app: Application) {
     /** Makes sure the watch is linked or being looked for, unless the user disconnected it. */
     fun resumeLink() {
         when {
-            !prefs.linkWanted || !mayUseBluetooth() -> if (ble.state.value == ConnState.IDLE) WatchLinkService.stop()
+            !linkWanted || !mayUseBluetooth() -> if (ble.state.value == ConnState.IDLE) WatchLinkService.stop()
             ble.state.value == ConnState.IDLE -> connect()
             else -> ble.lookAgain()
         }
