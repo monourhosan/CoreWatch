@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same heart as lines, for phones that colour all icons to match the wallpaper. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="55.5"
+        android:scaleX="0.76"
+        android:scaleY="0.76"
+        android:translateY="-0.5">
+        <path
+            android:pathData="M54,82C33,66 25,56 25,45C25,35 32,29 40,29C46,29 51,32 54,38C57,32 62,29 68,29C76,29 83,35 83,45C83,56 75,66 54,82Z"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineJoin="round"
+            android:strokeWidth="5" />
+        <path
+            android:pathData="M35,53H44L49,43L57,64L62,53H73"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="4.5" />
+    </group>
+</vector>

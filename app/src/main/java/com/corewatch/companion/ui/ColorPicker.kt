@@ -57,7 +57,7 @@ fun ColorPicker(color: Long, onChange: (Long) -> Unit) {
                         .size(34.dp)
                         .clip(CircleShape)
                         .background(Color(sw.toInt()))
-                        .border(if (selected) 3.dp else 1.dp, if (selected) Teal else Color(0x55FFFFFF), CircleShape)
+                        .border(if (selected) 3.dp else 1.dp, if (selected) Accent else Color(0x55FFFFFF), CircleShape)
                         .clickable { onChange(argb(a, channel(sw, 16), channel(sw, 8), channel(sw, 0))) },
                 )
             }

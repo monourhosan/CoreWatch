@@ -27,14 +27,14 @@ class PermissionsRationaleActivity : ComponentActivity() {
                         Modifier.safeDrawingPadding().padding(24.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        Text("How CoreWatch uses your health data", style = MaterialTheme.typography.headlineSmall)
+                        Text("How Core Health uses your health data", style = MaterialTheme.typography.headlineSmall)
                         Text(
-                            "CoreWatch reads measurements from your CORE C1 watch over Bluetooth (heart rate, steps, " +
+                            "Core Health reads measurements from your CORE C1 watch over Bluetooth (heart rate, steps, " +
                                 "blood oxygen, blood pressure, sleep, calories and distance) and writes them to Health Connect " +
                                 "so your other health apps can show them.",
                         )
                         Text(
-                            "CoreWatch only writes data. It does not read your existing Health Connect data, and it does not " +
+                            "Core Health only writes data. It does not read your existing Health Connect data, and it does not " +
                                 "send anything to the internet. Readings are kept on this phone until they are written to Health Connect.",
                         )
                         Text("You can revoke access at any time in Health Connect settings.")

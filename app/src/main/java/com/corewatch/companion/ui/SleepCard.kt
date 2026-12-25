@@ -43,10 +43,10 @@ import com.corewatch.companion.data.Reading
 import com.corewatch.companion.data.ReadingType
 import com.corewatch.companion.data.SleepStage
 
-private val DeepColor = Color(0xFF3F51B5)
-private val LightColor = Color(0xFF7986CB)
-private val RemColor = Color(0xFF26A69A)
-private val AwakeColor = Color(0xFFFFB74D)
+private val DeepColor = DeepSleep
+private val LightColor = LightSleep
+private val RemColor = RemSleep
+private val AwakeColor = AwakeTime
 private val NapColor = Color(0xFFBA68C8)
 
 private fun colorOf(s: SleepStage) = when (s) {
@@ -70,7 +70,7 @@ private fun dur(min: Long) = if (min >= 60) "${min / 60} h ${min % 60} min" else
 
 /** A score this app works out from the stage minutes the watch recorded — not a number the watch itself reports. */
 private enum class SleepQuality(val label: String, val color: Color) {
-    GOOD("Good", StepGreen), FAIR("Fair", CalorieOrange), POOR("Needs attention", HeartRed), UNKNOWN("Not enough detail", Color.Gray)
+    GOOD("Good", GoodGreen), FAIR("Fair", FairAmber), POOR("Needs attention", PoorRed), UNKNOWN("Not enough detail", Color.Gray)
 }
 
 /**
@@ -245,7 +245,7 @@ fun SleepCard(allReadings: List<Reading>, restingHr: Reading?) {
             Text("Body temperature", style = MaterialTheme.typography.titleSmall)
         }
         Text(
-            "Not available — the XINJI-C1/CORE C1 has no body-temperature sensor, so CoreWatch can't show this (it would have to be made up).",
+            "Not available — the XINJI-C1/CORE C1 has no body-temperature sensor, so Core Health can't show this (it would have to be made up).",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 

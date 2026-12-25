@@ -43,7 +43,7 @@ import com.corewatch.companion.AppViewModel
 import com.corewatch.companion.data.ReadingType
 import com.corewatch.companion.island.IslandKind
 import com.corewatch.companion.island.IslandMessage
-import com.corewatch.companion.island.IslandRules
+import com.corewatch.companion.island.IslandService
 import com.corewatch.companion.reminders.ReminderRules
 import com.corewatch.companion.sleep.SleepAnalysis
 import java.time.ZoneId
@@ -146,43 +146,44 @@ private fun AlarmCard(vm: AppViewModel) {
     if (picking) TimeDialog("Wake me at", n.alarmMinute, { picking = false }) { vm.setNudges(n.copy(alarmMinute = it)); picking = false }
 }
 
-/** Messages that open from the camera hole, like the Dynamic Island of an iPhone. */
+/** The black island around the camera hole, like the Dynamic Island of an iPhone. */
 @Composable
 private fun IslandCard(vm: AppViewModel) {
     val island = vm.hub.island
     val s by island.settings.collectAsStateWithLifecycle()
+    val service by IslandService.running.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var allowed by remember { mutableStateOf(island.allowed) }
-    // The island is meant for when the app is closed. While this page is open it shows here too, to see what it does.
+    // The island is meant for when the app is closed. While this page is open it shows here too, to try it.
     LifecycleResumeEffect(Unit) {
-        allowed = island.allowed
         island.preview(true)
         onPauseOrDispose { island.preview(false) }
     }
     fun ask() {
-        runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${context.packageName}"))) }
-            .onFailure { vm.hub.say("Open your phone's settings and allow CoreWatch to display over other apps") }
+        runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            .onFailure { vm.hub.say("Open your phone's accessibility settings and switch on Core Health island") }
     }
+    fun tryIt(small: Boolean) = island.show(
+        IslandMessage(0, IslandKind.WATER, "Time for a glass of water", "Only a test. Tap to open, swipe up to close.", listOf("Nice" to {})) {}, test = true, small = small,
+    )
     SectionCard {
-        SwitchRow("Island around the camera", "While the app is closed, its messages open from the camera at the top of the screen. The lock screen shows normal notifications.", s.on) {
-            island.set(s.copy(on = it))
-            if (it && !allowed) ask()
+        SwitchRow("Island around the camera", "Opens for a reminder, a running workout or a watch face on its way. The rest of the time nothing is shown.", s.on) { island.set(s.copy(on = it)) }
+        if (s.on && service == null) {
+            Text("One step is left: switch on \"Core Health island\" in the phone's accessibility settings. On many phones it is under \"Downloaded apps\".", color = MaterialTheme.colorScheme.error)
+            Text(
+                "Android only lets an accessibility service draw around the camera and on the lock screen. This one only draws the island, and opens your notifications when you swipe down on it. It can't read your screen or what you type.",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(onClick = ::ask) { Text("Open settings") }
         }
-        if (s.on && !allowed) {
-            Text("Android has to allow this first: find CoreWatch in the list and switch on \"Display over other apps\".", color = MaterialTheme.colorScheme.error)
-            Button(onClick = ::ask) { Text("Allow") }
-        }
-        if (s.on && allowed) {
+        if (s.on && service != null) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            SwitchRow("Step ring", "A thin ring around the camera fills up until you reach your step goal.", s.ring) { island.set(s.copy(ring = it)) }
-            if (s.ring) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Doesn't fit the camera?", Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedButton(onClick = { island.set(s.copy(shift = s.shift - 1)) }, enabled = s.shift > -IslandRules.SHIFT_MAX) { Text("Higher") }
-                OutlinedButton(onClick = { island.set(s.copy(shift = s.shift + 1)) }, enabled = s.shift < IslandRules.SHIFT_MAX) { Text("Lower") }
+            SwitchRow("On the lock screen too", "As a small island; tap it to read more. Anyone who picks up your phone can do that.", s.lock) { island.set(s.copy(lock = it)) }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            SwitchRow("Tap the camera", "Shows your latest heart rate. Tap once more for steps and watch battery.", s.tap) { island.set(s.copy(tap = it)) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { tryIt(small = false) }) { Text("Try the big one") }
+                OutlinedButton(onClick = { tryIt(small = true) }) { Text("Try the small one") }
             }
-            OutlinedButton(onClick = {
-                island.show(IslandMessage(0, IslandKind.GOAL, "This is the island", "Tap it to open the app, or swipe it up to close it.", listOf("Nice" to {})) {}, test = true)
-            }) { Text("Try it") }
         }
     }
 }

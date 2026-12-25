@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="window_back">#FF000000</color>
+    <color name="widget_back">#FF1C1C1E</color>
+    <color name="widget_value">#FFFFFFFF</color>
+    <color name="widget_ready">#FFFF6482</color>
+    <color name="widget_energy">#FF5AA9FF</color>
+    <color name="widget_steps">#FFFF8A5C</color>
+    <color name="widget_sleep">#FF9D9BFF</color>
+</resources>

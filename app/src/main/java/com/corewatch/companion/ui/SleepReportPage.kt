@@ -55,13 +55,13 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val Good = Color(0xFF2BB673)
-private val Okay = Color(0xFFF2A93B)
-private val Poor = Color(0xFFE2435A)
-private val DeepC = Color(0xFF3F51B5)
-private val LightC = Color(0xFF7986CB)
-private val RemC = Color(0xFF26A69A)
-private val AwakeC = Color(0xFFFFB74D)
+private val Good = GoodGreen
+private val Okay = FairAmber
+private val Poor = PoorRed
+private val DeepC = DeepSleep
+private val LightC = LightSleep
+private val RemC = RemSleep
+private val AwakeC = AwakeTime
 
 private fun verdictColor(v: Verdict) = when (v) { Verdict.GOOD -> Good; Verdict.OK -> Okay; Verdict.POOR -> Poor }
 private fun scoreColor(s: Int) = if (s >= 70) Good else if (s >= 50) Okay else Poor
@@ -124,7 +124,7 @@ private fun ReportBody(r: SleepReport, profile: Profile, goalMin: Int, onEdit: (
             Column(Modifier.weight(1f)) {
                 Text(r.title, fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 29.sp)
                 Spacer(Modifier.height(4.dp))
-                Text("Sleep score ${r.headline}", color = scoreColor(r.score), fontWeight = FontWeight.SemiBold)
+                Text("Sleep score ${r.headline}", color = ink(scoreColor(r.score)), fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.width(12.dp))
             ScoreRing(r.score)
@@ -254,7 +254,7 @@ private fun TrendChart(r: SleepReport, goalMin: Int) {
             r.history.forEach { n ->
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.height(labelH), contentAlignment = Alignment.Center) {
-                        Text("${n.score}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = scoreColor(n.score))
+                        Text("${n.score}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ink(scoreColor(n.score)))
                     }
                     Box(Modifier.height(chartH).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
                         Box(
@@ -355,7 +355,7 @@ private fun FactorCard(f: Factor) {
             Text(f.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Text(
                 when (f.verdict) { Verdict.GOOD -> "Good"; Verdict.OK -> "Fair"; Verdict.POOR -> "Needs work" },
-                color = c, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                color = ink(c), fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
             )
         }
         LinearProgressIndicator(
@@ -399,7 +399,7 @@ private fun ProfileCard(p: Profile, notes: List<String> = emptyList(), onEdit: (
         } else {
             Body("Your age sets your recommended sleep time. Height and weight give your BMI, which matters for snoring and breathing at night. Stored only on this phone.", dim = true)
         }
-        notes.forEach { Bullet(it, Teal) }
+        notes.forEach { Bullet(it, OxygenBlue) }
     }
 }
 

@@ -1,4 +1,6 @@
-# CoreWatch: companion app for the XINJI-C1 / CORE C1 watch
+# Core Health: companion app for the XINJI-C1 / CORE C1 watch
+
+*Called CoreWatch until version 1.4. The project, the package and the code keep that name, so that an update keeps all data and permissions.*
 
 An Android app (Kotlin, Jetpack Compose) that connects to the watch over Bluetooth, reads all of its
 health data, writes it to **Health Connect** (the store Google's health apps read from), and has a
@@ -18,16 +20,36 @@ new chat. Start a new chat with: *"Read README.md in D:\All App\watch and contin
 
 ## Status (25 Dec 2026)
 
-**25 Dec: the island around the camera (version 1.3).** While the app is closed, its own messages open from the camera hole, like the Dynamic
-Island of an iPhone (`island/`). Of four ways (window over other apps, accessibility service, Android 16 Live Updates, picture-in-picture) the user
-chose the first. Switch: My Watch > Reminders and alarm. It needs "Display over other apps" (`SYSTEM_ALERT_WINDOW`).
-- Two windows: a small ring around the camera (steps against the goal) and the message, which exists only while it is open. Android draws the clock
-  and status icons above such windows, so the message opens *below* the status bar, joined to the camera by a neck.
-- The normal notification is always posted as well: for the lock screen, sideways, Do Not Disturb, and apps that hide overlays (Android's Settings).
-- **No `FLAG_NOT_TOUCHABLE` on the ring:** Android draws such windows at 80%, and the black turns grey.
+**25 Dec: new name, icon and look (version 1.5).** The user chose the name **Core Health** and, from two drawings, the look in the style of Apple
+Health (the other one was in the style of Google Health). Name and icon are the app's own, no names or logos of those companies.
+- **Icon:** a pink heart with a white pulse line on white (`mipmap-anydpi/ic_launcher.xml`, adaptive, with a one-colour version for themed icons).
+  The notification icon is the same heart as lines.
+- **Colours:** `ui/Theme.kt`. Pink-red for tabs, buttons and links, light grey page, white cards; the dark theme has a lighter pink on black. One
+  colour for each kind of data on every page: heart pink, movement orange, sleep violet, oxygen and water blue, food green, body purple.
+  Coloured **text** goes through `ink()`, which makes the colour darker or lighter until it can be read (contrast 4.5; `LookTest`).
+- **Health page:** one white card for each kind of data, with its name in its colour, when it was measured, and a big number with a small grey
+  unit (`CardTitle` and `ValueText` in `ui/Kit.kt`). The three rings that stood there are gone; Today still has its rings.
+- **Tab bar:** flat and grey, the open tab in pink (`ui/TabBar.kt`; the floating bar is gone). "Face Gallery" is called "Faces" there.
+- **Sleep stages** have new colours, checked to be told apart by colour-blind people on white and on black.
+- **Must not change:** `applicationId`, `MainActivity` and `island.IslandService`. Android ties data, permissions and the accessibility switch to them.
+- **Checked:** 93 unit tests; on the phone the four tabs, about 30 pages in light and 10 in dark, icon, notification, island and widget (as a picture).
+
+**25 Dec: a black island around the camera (version 1.4).** Like the Dynamic Island of an iPhone (`island/`), for when the app is closed. The first
+try (1.3: a ring that was always there, messages below the status bar) was not what the user wanted. They chose two drawings: a card around the
+camera, and a small pill that also works on the lock screen, and **nothing on the screen while nothing happens**.
+- It comes for a reminder, a workout running on the watch, a watch face on its way, or a tap on the camera (latest heart rate; steps and watch
+  battery on the second tap). Switches: My Watch > Reminders and alarm.
+- A message opens as the card, on the lock screen as the pill. Tap: bigger, then the app's page (a locked phone asks to be unlocked first).
+  Swipe up: away. Swipe down on the pill or the camera: the notifications, because the island covers that part of the status bar.
+- **It is an accessibility service** (`IslandService`): only those may draw above the status bar and the lock screen. It asks for no events and no
+  window content, so it can't read the screen (`adb shell dumpsys accessibility` says `capabilities=0, eventTypes=`). Android still shows its
+  standard "full control" warning. The user switches it on: Accessibility > Downloaded apps > Core Health island. `SYSTEM_ALERT_WINDOW` is gone.
+- The normal notification is always posted as well: for a dark screen, sideways, Do Not Disturb, or when the island is off.
+- The watch sends no live heart rate, so the workout pill shows the time, and the card a reading only if it was taken during that workout.
 - **Alarm:** when the watch buzzes and the phone is in use, Stop and Snooze are in the island. When the phone itself rings, `AlarmActivity` opens;
-  with this permission Android lets it do so from the background too.
-- The phone reports the camera hole only as a box as high as the status bar, so its exact height is a guess: "Higher" and "Lower" move the ring.
+  while the service is on, Android lets it do so from the background too.
+- **Testing:** `uiautomator dump` pauses all accessibility services, so the island disappears for a moment. Use screenshots.
+
 **25 Dec: the Today tab, with the features of the big fitness apps (version 1.2).** The user asked to study the best five tracker apps and build
 their features. Compared: Google Health, Garmin Connect, Samsung Health, WHOOP and Zepp. The app now opens on a new tab, **Today**
 (`ui/TodayScreen.kt`); all calculations are plain Kotlin in `insights/` and tested on the PC (77 unit tests in all).
@@ -352,8 +374,8 @@ these files; market faces come ready-made from its server. See Next steps.
 |---|---|
 | **Today** | Opens first. Readiness, effort and sleep, advice for the day, quick logging, steps by hour, energy, and lists that lead to all pages above. "Choose what to show" hides what isn't needed. |
 | **My Watch** | Link status and battery, Sync now, Find watch, My Faces, and rows for Clock (12/24 h), Find My Watch, Workout, Health, **Reminders and alarm**, Appearance (light/dark) and General (address, connect, device info, packet log). |
-| **Face Gallery** | The faces this watch accepts, with filter chips, search and favourites. Tap one for a big preview, then Install (about 15 s, the watch restarts into it) or Delete. **Import** adds face files. |
-| **Health** | Today's rings, then a tile for each kind of data; each opens its own page. Sleep report, weekly summary, Health Connect (access, sync, CSV export). |
+| **Faces** | The faces this watch accepts, with filter chips, search and favourites. Tap one for a big preview, then Install (about 15 s, the watch restarts into it) or Delete. **Import** adds face files. |
+| **Health** | A card for each kind of data; each opens its own page. Sleep report, weekly summary, Health Connect (access, sync, CSV export). |
 ### Placeholders and what stays live on the watch
 
 The watch's custom-face format only redraws these itself: **`{time}` `{time12}` `{hour}` `{min}` `{day}` (weekday) `{date}` (day of month, "16")**.
@@ -417,9 +439,9 @@ $env:JAVA_HOME="$HOME\jdk-21"; .\gradlew.bat assembleDebug -q --console=plain
 - `--es char <uuid> --ez read true` reads a characteristic once; the value appears in the log as `R <char> <hex>`.
 - The phone must be **unlocked** for any of this: on a locked Oppo/Realme phone the app is frozen.
 - `--ez health_sync true` runs a Health Connect sync.
-- `--es reminder morning` (or `battery`, `bedtime`, `move`, `water`, `heart`, `week`) shows that reminder now; `alarm` really rings, `alarm_wrist` buzzes the watch even when nobody wears it. With another app in front they come in the island.
+- `--es reminder morning` (or `battery`, `bedtime`, `move`, `water`, `heart`, `week`) shows that reminder now; `alarm` really rings, `alarm_wrist` buzzes the watch even when nobody wears it. With another app in front they come in the island. `--ei sport 1` (2 = paused, 0 = over) and `--ei face 40` (-1 = over) pretend a workout or a watch face on its way; nothing goes to the watch.
 - `--ez widget true` draws the home screen widget into `files/widget.png`.
-- `am start -n com.corewatch.companion/.MainActivity --es page <key>` opens a page of the Today tab (also in the release build); keys in `TodayScreen.kt`.
+- `am start -f 0x24000000 -n com.corewatch.companion/.MainActivity --es page <key>` opens a page of the Today tab (also in the release build; without `-f` Android drops the page when the app was started by the same command); keys in `TodayScreen.kt`.
 - `--es char <uuid> --es hex <hex>` (or `--es text <ascii>`) writes raw bytes to a characteristic.
 
 **Important quirk:** after a restart of the app, a reinstall or a Bluetooth disconnect, the watch often stops advertising
@@ -444,16 +466,16 @@ watch.
 | File | Purpose |
 |---|---|
 | `CoreWatchApp.kt` | `WatchHub`, one per process: owns link, readings, reminders and Health Connect sync; handles all watch events; one-time repairs |
-| `MainActivity.kt` | Permissions, tabs (Today / My Watch / Face Gallery / Health), the debug broadcast receiver |
+| `MainActivity.kt` | Permissions, tabs (Today / My Watch / Faces / Health), the debug broadcast receiver |
 | `AppViewModel.kt` | State of the screens on top of `WatchHub`, settings, workout control, face library and installs, CSV export, the (UI-less, debug-only) face editor |
 | `ui/Times.kt` | How the screens say when something was measured; the clock that keeps "today" and "5 min ago" true |
-| `ui/Theme.kt` | Light and dark colour scheme and accent colours |
+| `ui/Theme.kt` | Light and dark colour scheme, one colour for each kind of data, `ink()` for coloured text |
 | `ble/WatchBleClient.kt` | Search, connect, background wait and retries (`ConnState`), MTU 247, GATT operation queue (logs which request got no answer), log. `WatchEvent` |
 | `ble/WatchLinkService.kt` | Foreground service that keeps the app running while linked or waiting; `Restart` starts it after a phone restart or app update |
 | `ble/DaysReport.kt` | Final totals of finished days (0x0110) `SyncRange` (what a full and a quick sync ask for) and `WornRule` (on the wrist or not) |
 | `reminders/*` | `ReminderRules` and `Reminders` (morning, battery, bedtime); `NudgeRules` and `Nudges` (alarm, medicines, water, move, high heart rate, week, badges); `AlarmActivity` (Stop and Snooze, also over the lock screen) |
 | `insights/*` | `HeartMath` (zones, load, stress, VO2max), `DayFacts` (one summary per day), `Scores` (readiness, training, vitals, sleep plan, energy), `Progress` (records, badges, challenges, journal, cycle), `Insights` (puts it together, advice, trends) |
-| `island/*` | `IslandRules` (when it shows, how long, where the camera is; tested on the PC), `Island` (the two windows), `IslandCard` (the drawing) |
+| `island/*` | `IslandRules` (when it shows, how long, where the camera is; tested on the PC), `Island` (the windows, what is shown and what taps do), `IslandShape` (the drawing), `IslandFeed` (workout, watch face, tap on the camera), `IslandService` (the accessibility service) |
 | `train/Training.kt` | Guided workouts, plans, timer, breathing, food list |
 | `data/Logs.kt` | What the user enters, badges and day summaries (`logs.db`) |
 | `report/Report.kt`, `widget/TodayWidget.kt` | The 7 or 30-day report with PDF; the home screen widget |

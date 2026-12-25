@@ -71,7 +71,7 @@ fun DeviceScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Text("Status: ${state.label}", color = if (state == ConnState.CONNECTED) Teal else MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Status: ${state.label}", color = if (state == ConnState.CONNECTED) ink(LinkGreen) else MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (state == ConnState.CONNECTED || state == ConnState.CONNECTING || state == ConnState.WAITING) {
                     OutlinedButton(onClick = vm::disconnectWatch) { Text(if (state == ConnState.WAITING) "Stop waiting" else "Disconnect") }
@@ -130,7 +130,7 @@ fun DeviceScreen(
             SectionCard {
                 Text("Bluetooth services", style = MaterialTheme.typography.titleMedium)
                 chars.groupBy { it.serviceUuid }.forEach { (service, list) ->
-                    Text("Service ${GattUuids.shortName(service)}", style = MaterialTheme.typography.labelLarge, color = Teal)
+                    Text("Service ${GattUuids.shortName(service)}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     list.forEach {
                         Text("  ${GattUuids.shortName(it.uuid)}  [${it.propsLabel}]", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                     }

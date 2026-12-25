@@ -214,8 +214,8 @@ class AppPrefs(context: Context) {
 
     /** The island around the camera. */
     var island: IslandSettings
-        get() = IslandSettings().let { d -> IslandSettings(prefs.getBoolean("island_on", d.on), prefs.getBoolean("island_ring", d.ring), prefs.getInt("island_shift", d.shift)) }
-        set(v) = prefs.edit().putBoolean("island_on", v.on).putBoolean("island_ring", v.ring).putInt("island_shift", v.shift).apply()
+        get() = IslandSettings().let { d -> IslandSettings(prefs.getBoolean("island_on", d.on), prefs.getBoolean("island_lock", d.lock), prefs.getBoolean("island_tap", d.tap)) }
+        set(v) = prefs.edit().putBoolean("island_on", v.on).putBoolean("island_lock", v.lock).putBoolean("island_tap", v.tap).apply()
 
     /** When a snoozed alarm goes off again (epoch ms), 0 = nothing snoozed. */
     var snoozeUntil: Long

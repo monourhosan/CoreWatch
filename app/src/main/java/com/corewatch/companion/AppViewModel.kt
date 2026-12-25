@@ -374,13 +374,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val values = ContentValues().apply {
                         put(MediaStore.Images.Media.DISPLAY_NAME, "watchface_${_face.value.name.replace(Regex("[^A-Za-z0-9_-]"), "_")}_${System.currentTimeMillis()}.png")
                         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/CoreWatch")
+                        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Core Health")
                     }
                     val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
                     ctx.contentResolver.openOutputStream(uri)!!.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 }.isSuccess
             }
-            say(if (ok) "Saved to Pictures/CoreWatch" else "Export failed")
+            say(if (ok) "Saved to Pictures/Core Health" else "Export failed")
         }
     }
 

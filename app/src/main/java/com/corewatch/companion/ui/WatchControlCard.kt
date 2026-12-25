@@ -50,7 +50,7 @@ fun WatchControlCard(
     LaunchedEffect(connected) { if (connected) { kotlinx.coroutines.delay(2_500); onRefresh() } }
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.DirectionsRun, null, tint = StepGreen)
+            Icon(Icons.Filled.DirectionsRun, null, tint = ActivityOrange)
             Spacer(Modifier.width(8.dp))
             Text("Control watch", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Text(
@@ -76,14 +76,14 @@ fun WatchControlCard(
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             when (state) {
                 1 -> {
-                    Button(onClick = onPause, enabled = connected) { Text("Pause") }
+                    androidx.compose.material3.FilledTonalButton(onClick = onPause, enabled = connected) { Text("Pause") }
                     Button(
                         onClick = onStop, enabled = connected,
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     ) { Text("Stop") }
                 }
                 2 -> {
-                    Button(onClick = onResume, enabled = connected) { Text("Resume") }
+                    androidx.compose.material3.FilledTonalButton(onClick = onResume, enabled = connected) { Text("Resume") }
                     Button(
                         onClick = onStop, enabled = connected,
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),

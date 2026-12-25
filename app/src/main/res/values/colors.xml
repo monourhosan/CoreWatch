@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="icon_back">#FFFFFFFF</color>
+    <color name="window_back">#FFF2F2F7</color>
+
+    <!-- The home-screen widget; values-night has the dark ones -->
+    <color name="widget_back">#FFFFFFFF</color>
+    <color name="widget_value">#FF111114</color>
+    <color name="widget_ready">#FFD70036</color>
+    <color name="widget_energy">#FF0062C4</color>
+    <color name="widget_steps">#FFC93400</color>
+    <color name="widget_sleep">#FF4B45C6</color>
+</resources>

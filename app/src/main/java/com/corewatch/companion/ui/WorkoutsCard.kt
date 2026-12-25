@@ -35,7 +35,7 @@ fun WorkoutsCard(workouts: List<Reading>) {
 
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.DirectionsWalk, null, tint = StepGreen)
+            Icon(Icons.Filled.DirectionsWalk, null, tint = ActivityOrange)
             Spacer(Modifier.width(8.dp))
             Text("Workouts", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         }

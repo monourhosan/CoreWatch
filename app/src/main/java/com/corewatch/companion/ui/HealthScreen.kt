@@ -20,9 +20,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bed
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Bloodtype
-import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Insights
@@ -82,6 +82,7 @@ fun HealthScreen(
     onRequestHealthAccess: () -> Unit,
     openPage: String? = null,
     onPageOpened: () -> Unit = {},
+    onProfile: () -> Unit = {},
     goHome: Boolean = false,
     onHome: () -> Unit = {},
 ) {
@@ -146,7 +147,7 @@ fun HealthScreen(
         "steps" -> Page("Steps", modifier, { page = null }) {
             GoalCard("Daily step goal", "%,d".format(stepGoal), "steps", { vm.setStepGoal(stepGoal - 1000) }, { vm.setStepGoal(stepGoal + 1000) },
                 steps?.let { "%d%% of your goal today".format((it * 100.0 / stepGoal).toInt()) })
-            DayTotalsPage(of(ReadingType.STEPS), steps?.toDouble(), today, StepGreen, goal = stepGoal.toDouble()) { "%,d".format(it.toInt()) }
+            DayTotalsPage(of(ReadingType.STEPS), steps?.toDouble(), today, ActivityOrange, goal = stepGoal.toDouble()) { "%,d".format(it.toInt()) }
         }
         "week" -> Page("Weekly summary", modifier, { page = null }) {
             WeekPage(data, stepGoal, sleepGoal)
@@ -158,10 +159,10 @@ fun HealthScreen(
             SpotPage(of(ReadingType.BLOOD_PRESSURE), bpText, HeartRed, "mmHg", times, time) { "${it.value.toInt()}/${it.value2?.toInt() ?: "--"}" }
         }
         "kcal" -> Page("Calories", modifier, { page = null }) {
-            DayTotalsPage(of(ReadingType.CALORIES), kcal, today, CalorieOrange, unit = "kcal") { "${it.toInt()}" }
+            DayTotalsPage(of(ReadingType.CALORIES), kcal, today, ActivityOrange, unit = "kcal") { "${it.toInt()}" }
         }
         "dist" -> Page("Distance", modifier, { page = null }) {
-            DayTotalsPage(of(ReadingType.DISTANCE), meters, today, Teal, unit = "km") { "%.2f".format(it / 1000) }
+            DayTotalsPage(of(ReadingType.DISTANCE), meters, today, ActivityOrange, unit = "km") { "%.2f".format(it / 1000) }
         }
         "workouts" -> Page("Workouts", modifier, { page = null }) {
             WorkoutsCard(of(ReadingType.EXERCISE))
@@ -177,14 +178,17 @@ fun HealthScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Spacer(Modifier.height(4.dp))
-            Text("Health", fontSize = 34.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Health", Modifier.weight(1f), fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                PersonButton(onProfile)
+            }
 
             // One quiet status line instead of a whole card.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (state == ConnState.CONNECTED) { StatusDot(Teal, size = 7.dp); Spacer(Modifier.width(6.dp)) }
+                if (state == ConnState.CONNECTED) { StatusDot(LinkGreen, size = 7.dp); Spacer(Modifier.width(6.dp)) }
                 Text(
                     (name ?: "CORE C1") + " · " + state.label + (battery?.let { " · $it%" } ?: ""),
-                    color = if (state == ConnState.CONNECTED) Teal else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (state == ConnState.CONNECTED) ink(LinkGreen) else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -196,43 +200,18 @@ fun HealthScreen(
                 }
             }
 
-            // Today at a glance: progress toward the goals (change them on the Steps and Sleep pages).
-            val sleepH = if (sleptToday) lastSleep?.value ?: 0.0 else 0.0
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Today", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        ProgressRing((steps ?: 0) / stepGoal.toFloat(), StepGreen, steps?.let { "%,d".format(it) } ?: "--", "of ${"%,d".format(stepGoal)} steps")
-                        ProgressRing((sleepH * 60 / sleepGoal).toFloat(), SleepPurple, if (sleptToday) "%d:%02d".format(sleepH.toInt(), ((sleepH - sleepH.toInt()) * 60).toInt()) else "--", "of ${sleepGoal / 60} h sleep")
-                        ProgressRing((battery ?: 0) / 100f, Teal, battery?.let { "$it%" } ?: "--", "watch battery")
-                    }
-                }
-            }
-
-            TileRow(
-                { m -> HealthTile(Icons.Filled.Favorite, HeartRed, "Heart rate", bpm?.let { "$it bpm" }, heartNote(live != null, notWorn, hr, times, time), m) { page = "hr" } },
-                { m ->
-                    val h = lastSleep?.value ?: 0.0
-                    HealthTile(Icons.Filled.Bedtime, SleepPurple, "Sleep", lastSleep?.let { "%d h %02d min".format(h.toInt(), ((h - h.toInt()) * 60).toInt()) }, sleepEnd?.let { times.night(it, time) }, m) { page = "sleep" }
-                },
-            )
-            TileRow(
-                { m -> HealthTile(Icons.Filled.DirectionsWalk, StepGreen, "Steps", steps?.let { "%,d".format(it) }, today, m) { page = "steps" } },
-                { m -> HealthTile(Icons.Filled.LocalFireDepartment, CalorieOrange, "Calories", kcal?.let { "${it.toInt()} kcal" }, today, m) { page = "kcal" } },
-            )
-            TileRow(
-                { m -> HealthTile(Icons.Filled.WaterDrop, OxygenBlue, "Blood oxygen", spo2Text, spo2?.let { times.at(it.time, time) }, m) { page = "spo2" } },
-                { m -> HealthTile(Icons.Filled.Bloodtype, HeartRed, "Blood pressure", bpText, bp?.let { "${times.at(it.time, time)} · mmHg" }, m) { page = "bp" } },
-            )
-            TileRow(
-                { m -> HealthTile(Icons.Filled.Straighten, Teal, "Distance", meters?.let { "%.2f km".format(it / 1000) }, today, m) { page = "dist" } },
-                { m -> HealthTile(Icons.Filled.FitnessCenter, Color(0xFF30D158), "Workouts", workouts.size.takeIf { it > 0 }?.toString(), workouts.firstOrNull()?.let { "Last: ${if (times.isToday(it.time, time)) times.clock(it.time) else times.day(it.time)}" } ?: "None yet", m) { page = "workouts" } },
-            )
-
+            HealthCard(Icons.Filled.Favorite, HeartRed, "Heart rate", heartNote(live != null, notWorn, hr, times, time), bpm?.let { "$it bpm" }) { page = "hr" }
+            HealthCard(Icons.Filled.LocalFireDepartment, ActivityOrange, "Steps", today, steps?.let { "%,d steps".format(it) }) { page = "steps" }
+            val slept = ((lastSleep?.value ?: 0.0) * 60).toInt()
+            HealthCard(Icons.Filled.Bed, SleepPurple, "Sleep", sleepEnd?.let { times.night(it, time) }, lastSleep?.let { "%d h %02d min".format(slept / 60, slept % 60) }) { page = "sleep" }
+            HealthCard(Icons.Filled.WaterDrop, OxygenBlue, "Blood oxygen", spo2?.let { times.at(it.time, time) }, spo2Text) { page = "spo2" }
+            HealthCard(Icons.Filled.Bloodtype, HeartRed, "Blood pressure", bp?.let { times.at(it.time, time) }, bpText?.let { "$it mmHg" }) { page = "bp" }
+            HealthCard(Icons.Filled.LocalFireDepartment, ActivityOrange, "Calories", today, kcal?.let { "${it.toInt()} kcal" }) { page = "kcal" }
+            HealthCard(Icons.Filled.Straighten, ActivityOrange, "Distance", today, meters?.let { "%.2f km".format(it / 1000) }) { page = "dist" }
+            HealthCard(
+                Icons.Filled.FitnessCenter, ActivityOrange, "Workouts", workouts.firstOrNull()?.let { "Last: ${if (times.isToday(it.time, time)) times.clock(it.time) else times.day(it.time)}" },
+                if (workouts.isEmpty()) "None yet" else "${workouts.size} recorded",
+            ) { page = "workouts" }
             Card(
                 onClick = { page = "sleepreport" },
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
@@ -256,7 +235,7 @@ fun HealthScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconBadge(Icons.Filled.Insights, Color(0xFF0A84FF))
+                    IconBadge(Icons.Filled.Insights, EnergyBlue)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text("Weekly summary", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
@@ -280,7 +259,7 @@ fun HealthScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconBadge(Icons.Filled.MonitorHeart, Teal)
+                    IconBadge(Icons.Filled.MonitorHeart, HeartRed)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text("Health Connect", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
@@ -316,49 +295,27 @@ private fun heartNote(live: Boolean, notWorn: Boolean, last: Reading?, times: Ti
 }
 
 @Composable
-private fun TileRow(left: @Composable (Modifier) -> Unit, right: @Composable (Modifier) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        left(Modifier.weight(1f))
-        right(Modifier.weight(1f))
-    }
-}
-
-@Composable
 private fun IconBadge(icon: ImageVector, tint: Color) {
     Box(Modifier.size(34.dp).clip(CircleShape).background(tint.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
     }
 }
 
+/** One kind of data: its name in its colour, when it was measured, and the value. */
 @Composable
-private fun HealthTile(
-    icon: ImageVector,
-    tint: Color,
-    label: String,
-    value: String?,
-    sub: String?,
-    modifier: Modifier,
-    onClick: () -> Unit,
-) {
+private fun HealthCard(icon: ImageVector, tint: Color, name: String, note: String?, value: String?, onClick: () -> Unit) {
     Card(
         onClick = onClick,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        shape = RoundedCornerShape(20.dp),
-        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconBadge(icon, tint)
-                Spacer(Modifier.width(8.dp))
-                Text(label, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(value ?: "--", fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sub ?: " ", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            CardTitle(icon, tint, name, note)
+            ValueText(value ?: "--")
         }
     }
 }
-
 // ---------------------------------------------------------------- detail pages
 
 private val dayFmt = SimpleDateFormat("EEE d MMM", Locale.getDefault())
@@ -378,11 +335,11 @@ private fun HeartPage(bpm: Int?, live: Boolean, measured: String?, notWorn: Bool
             Text(if (live) "Now" else listOfNotNull("Latest", measured).joinToString(" · "), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (live) {
                 StatusDot(HeartRed, size = 7.dp); Spacer(Modifier.width(4.dp))
-                Text("LIVE", color = HeartRed, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("LIVE", color = ink(HeartRed), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         }
         val animated by animateIntAsState(bpm ?: 0, label = "bpm")
-        BigValue(bpm?.let { animated.toString() } ?: "--", "bpm", HeartRed)
+        BigValue(bpm?.let { animated.toString() } ?: "--", "bpm", MaterialTheme.colorScheme.onSurface)
         if (notWorn) Text(
             "The watch is not on your wrist, or it can't find your pulse. It checks every 10 minutes, so new readings start soon after you put it on.",
             fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -432,7 +389,7 @@ private fun RecentList(title: String, items: List<Reading>, times: Times, format
 private fun SpotPage(all: List<Reading>, latest: String?, tint: Color, unit: String, times: Times, now: Long, format: (Reading) -> String) {
     SectionCard {
         Text("Latest", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        BigValue(latest ?: "--", if (latest != null) unit else "", tint)
+        BigValue(latest ?: "--", if (latest != null) unit else "", MaterialTheme.colorScheme.onSurface)
         all.maxByOrNull { it.time }?.let {
             Text(times.at(it.time, now) + " · " + DateUtils.getRelativeTimeSpanString(it.time, now, DateUtils.MINUTE_IN_MILLIS), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -454,7 +411,7 @@ private fun DayTotalsPage(all: List<Reading>, today: Double?, todayLabel: String
     val max = (totals.values.maxOrNull() ?: 0.0).coerceAtLeast(today ?: 0.0).coerceAtLeast(1.0)
     SectionCard {
         Text(todayLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        BigValue(today?.let(format) ?: "--", unit, tint)
+        BigValue(today?.let(format) ?: "--", unit, MaterialTheme.colorScheme.onSurface)
     }
     SectionCard {
         Text("Last 7 days", style = MaterialTheme.typography.titleMedium)
@@ -574,25 +531,6 @@ private fun HealthConnectPage(
 // ---------------------------------------------------------------- goals, rings, weekly summary
 
 @Composable
-private fun ProgressRing(progress: Float, color: Color, value: String, label: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        val track = MaterialTheme.colorScheme.surfaceVariant
-        Box(Modifier.size(92.dp), contentAlignment = Alignment.Center) {
-            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                val w = 10.dp.toPx()
-                val tl = androidx.compose.ui.geometry.Offset(w / 2, w / 2)
-                val sz = androidx.compose.ui.geometry.Size(size.width - w, size.height - w)
-                val stroke = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                drawArc(track, 0f, 360f, false, tl, sz, style = stroke)
-                if (progress > 0f) drawArc(color, -90f, 360f * progress.coerceIn(0.02f, 1f), false, tl, sz, style = stroke)
-            }
-            Text(value, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-        }
-        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
 internal fun GoalCard(title: String, value: String, unit: String, onMinus: () -> Unit, onPlus: () -> Unit, note: String?) {
     SectionCard {
         Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -604,7 +542,7 @@ internal fun GoalCard(title: String, value: String, unit: String, onMinus: () ->
             }
             androidx.compose.material3.OutlinedButton(onClick = onPlus) { Text("+") }
         }
-        note?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary) }
+        note?.let { Dim(it) }
     }
 }
 

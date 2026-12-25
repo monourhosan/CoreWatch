@@ -64,14 +64,14 @@ class Reminders(private val context: Context, private val prefs: AppPrefs) {
 
     fun showBattery(percent: Int) = show(
         ID_BATTERY, IslandKind.BATTERY, "Watch battery $percent%",
-        "Charge the watch soon, so your steps and tonight's sleep are recorded without a gap.", page = null,
+        "Charge the watch soon, so your steps and tonight's sleep are recorded without a gap.", page = null, short = "$percent%",
     )
 
     fun showMorning(r: SleepReport) = show(
         ID_MORNING, IslandKind.SLEEP, "You slept ${SleepAnalysis.hm(r.asleepMin)}",
         "Sleep score ${r.score}. ${r.title}, from ${SleepAnalysis.clock(r.start)} to ${SleepAnalysis.clock(r.end)}. " +
             "Tip: ${r.improve.first()}",
-        page = PAGE_SLEEP_REPORT,
+        page = PAGE_SLEEP_REPORT, short = SleepAnalysis.hm(r.asleepMin),
     )
 
     fun showBedtime() {
@@ -89,7 +89,7 @@ class Reminders(private val context: Context, private val prefs: AppPrefs) {
 
     private val island get() = (context.applicationContext as CoreWatchApp).hub.island
 
-    private fun show(id: Int, kind: IslandKind, title: String, text: String, page: String?) {
+    private fun show(id: Int, kind: IslandKind, title: String, text: String, page: String?, short: String = kind.short) {
         if (manager.getNotificationChannel(CHANNEL) == null) {
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "Reminders", NotificationManager.IMPORTANCE_DEFAULT))
         }
@@ -98,13 +98,13 @@ class Reminders(private val context: Context, private val prefs: AppPrefs) {
         val open = PendingIntent.getActivity(context, id, screen, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         fun base() = Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_notify).setContentIntent(open).setAutoCancel(true)
         // On a locked screen that hides private content only the app's name shows, not the health data.
-        val public = base().setContentTitle("CoreWatch").setContentText("New reminder").build()
+        val public = base().setContentTitle("Core Health").setContentText("New reminder").build()
         manager.notify(
             id,
             base().setContentTitle(title).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public).build(),
         )
-        island.show(IslandMessage(id, kind, title, text) { manager.cancel(id); context.applicationContext.startActivity(Intent(screen).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) })
+        island.show(IslandMessage(id, kind, title, text, short = short) { manager.cancel(id); context.applicationContext.startActivity(Intent(screen).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) })
     }
 
     /** The bedtime alarm went off: show the reminder and set the next one. */

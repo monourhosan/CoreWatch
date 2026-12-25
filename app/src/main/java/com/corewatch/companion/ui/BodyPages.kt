@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -117,7 +118,7 @@ internal fun LoadPage(x: Insights) {
         SummaryRow("Recovery time left", if (t.recoveryHours == 0) "none" else "${t.recoveryHours} h")
     }
     SectionCard {
-        BarRow("Active minutes, last 7 days", "${t.activeMinWeek} of 150", t.activeMinWeek / 150f, StepGreen, "The WHO advises 150 a week. A vigorous minute counts double.")
+        BarRow("Active minutes, last 7 days", "${t.activeMinWeek} of 150", t.activeMinWeek / 150f, ActivityOrange, "The WHO advises 150 a week. A vigorous minute counts double.")
     }
     SectionCard {
         Title("Heart-rate zones today")
@@ -129,7 +130,7 @@ internal fun LoadPage(x: Insights) {
         }
         Dim("From your resting rate of ${x.rest} and highest rate of ${x.maxHr} bpm. Outside workouts the watch measures only every 10 minutes, so short efforts can be missed.")
     }
-    WeekBars(x, "Effort by day", CalorieOrange, format = { "%.1f of 21".format(it) }) { it.effort }
+    WeekBars(x, "Effort by day", ActivityOrange, format = { "%.1f of 21".format(it) }) { it.effort }
 }
 
 // ---------------------------------------------------------------- movement
@@ -148,7 +149,7 @@ internal fun MovePage(x: Insights, stepGoal: Int, onGoal: (Int) -> Unit) {
     if (x.hourlySteps.any { it > 0 }) SectionCard {
         Title("Hour by hour")
         BarChart(
-            x.hourlySteps.map { it.toDouble() }, StepGreen, "Steps in each hour. 250 make it an active hour.", { h -> "${hour(h)} to ${hour(h + 1)}: %,d steps".format(x.hourlySteps[h]) },
+            x.hourlySteps.map { it.toDouble() }, ActivityOrange, "Steps in each hour. 250 make it an active hour.", { h -> "${hour(h)} to ${hour(h + 1)}: %,d steps".format(x.hourlySteps[h]) },
             { h -> if (h % 6 == 0) hour(h) else null }, goal = DayFacts.HOUR_STEPS.toDouble(),
         )
     }
@@ -160,7 +161,7 @@ internal fun MovePage(x: Insights, stepGoal: Int, onGoal: (Int) -> Unit) {
         if (auto != stepGoal && auto >= 2000) TextButton(onClick = { onGoal(auto) }) { Text("Set a goal that fits you: %,d".format(auto)) }
         Dim("Your average of the last ${usual.size} days is %,d. A goal about 10%% above that is within reach and still makes a difference.".format(usual.average().toInt()))
     }
-    WeekBars(x, "Steps by day", StepGreen, stepGoal.toDouble(), { "%,.0f steps".format(it) }) { it.steps.toDouble() }
+    WeekBars(x, "Steps by day", ActivityOrange, stepGoal.toDouble(), { "%,.0f steps".format(it) }) { it.steps.toDouble() }
 }
 
 // ---------------------------------------------------------------- energy and stress
@@ -213,12 +214,12 @@ internal fun StressPage(x: Insights, open: (String) -> Unit) {
     if (x.stressToday.size >= 2) SectionCard {
         Title("Through the day")
         TimeChart(
-            x.stressToday, SleepPurple, start, start + DayFactsBuilder.DAY_MS, "Only moments at rest. Touch the chart to read a value.",
+            x.stressToday, BodyPurple, start, start + DayFactsBuilder.DAY_MS, "Only moments at rest. Touch the chart to read a value.",
             { "${times.clock(it.first)}: %.1f, ${HeartMath.stressWord(it.second).lowercase()}".format(it.second) }, dayAxis(start), y = { "%.0f".format(it) }, lo = 0.0, hi = 3.0, dots = true,
         )
         val n = x.stressToday.size.toFloat()
         val groups = x.stressToday.groupingBy { HeartMath.stressWord(it.second) }.eachCount()
-        listOf("High", "Medium", "Low", "Calm").forEach { w -> val c = groups[w] ?: 0; BarRow(w, "${(c / n * 100).roundToInt()}%", c / n, SleepPurple) }
+        listOf("High", "Medium", "Low", "Calm").forEach { w -> val c = groups[w] ?: 0; BarRow(w, "${(c / n * 100).roundToInt()}%", c / n, BodyPurple) }
     }
     SectionCard {
         Title("Calm down in two minutes")
@@ -257,7 +258,7 @@ internal fun VitalsPage(x: Insights) {
                         Dim(v.status + (v.usual?.let { " (${if (v.unit == "h") f(it.start) else "%.0f".format(it.start)} to ${f(it.endInclusive)})" } ?: ""))
                     }
                 }
-                Text(f(v.value), fontWeight = FontWeight.SemiBold)
+                Text(f(v.value), Modifier.padding(start = 12.dp), fontWeight = FontWeight.SemiBold)
             }
         }
     }

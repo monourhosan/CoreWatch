@@ -73,7 +73,7 @@ class WatchLinkService : Service() {
         )
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("CoreWatch")
+            .setContentTitle("Core Health")
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)

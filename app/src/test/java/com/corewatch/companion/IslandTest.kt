@@ -5,6 +5,7 @@ import com.corewatch.companion.island.IslandMessage
 import com.corewatch.companion.island.IslandRules
 import com.corewatch.companion.island.IslandSettings
 import com.corewatch.companion.island.PhoneState
+import com.corewatch.companion.island.WorkoutClock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -17,30 +18,50 @@ class IslandTest {
 
     private fun message(id: Int, kind: IslandKind = IslandKind.WATER) = IslandMessage(id, kind, "Title", "Text") {}
 
-    @Test fun `a message shows over other apps on a phone in use`() = assertTrue(IslandRules.takesMessage(on, inUse))
-
-    @Test fun `no message when switched off, not allowed, locked, dark, sideways or in the app itself`() {
-        assertFalse(IslandRules.takesMessage(IslandSettings(on = false), inUse))
-        listOf(inUse.copy(allowed = false), inUse.copy(locked = true), inUse.copy(awake = false), inUse.copy(upright = false), inUse.copy(inApp = true))
-            .forEach { assertFalse("$it", IslandRules.takesMessage(on, it, alarm = true)) }
+    @Test fun `a message shows over other apps as the big card`() {
+        assertTrue(IslandRules.takesMessage(on, inUse))
+        assertTrue(IslandRules.startsBig(inUse))
     }
 
-    @Test fun `do not disturb holds back everything but the alarm`() {
-        assertFalse(IslandRules.takesMessage(on, inUse.copy(quiet = true)))
-        assertTrue(IslandRules.takesMessage(on, inUse.copy(quiet = true), alarm = true))
+    @Test fun `on the lock screen it starts small, or not at all when the user doesn't want it there`() {
+        val locked = inUse.copy(locked = true)
+        assertTrue(IslandRules.takesMessage(on, locked))
+        assertFalse(IslandRules.startsBig(locked))
+        val s = on.copy(lock = false)
+        assertFalse(IslandRules.takesMessage(s, locked, alarm = true))
+        assertFalse(IslandRules.showsLive(s, locked))
+        assertFalse(IslandRules.tappable(s, locked))
+        assertTrue(IslandRules.takesMessage(s, inUse))
     }
 
-    @Test fun `the ring has its own switch and hides in the app and sideways`() {
-        assertTrue(IslandRules.showsRing(on, inUse))
-        assertTrue(IslandRules.showsRing(on, inUse.copy(quiet = true)))
-        assertFalse(IslandRules.showsRing(on.copy(ring = false), inUse))
-        assertFalse(IslandRules.showsRing(on.copy(on = false), inUse))
-        assertFalse(IslandRules.showsRing(on, inUse.copy(inApp = true)))
-        assertFalse(IslandRules.showsRing(on, inUse.copy(upright = false)))
+    @Test fun `nothing when switched off, not allowed, sideways or in the app itself`() {
+        listOf(on.copy(on = false) to inUse, on to inUse.copy(allowed = false), on to inUse.copy(upright = false), on to inUse.copy(inApp = true)).forEach { (s, p) ->
+            assertFalse("$s $p", IslandRules.takesMessage(s, p, alarm = true))
+            assertFalse("$s $p", IslandRules.showsLive(s, p))
+            assertFalse("$s $p", IslandRules.tappable(s, p))
+        }
+    }
+
+    @Test fun `a message needs a lit screen, a workout is still there when it lights up`() {
+        assertFalse(IslandRules.takesMessage(on, inUse.copy(awake = false), alarm = true))
+        assertTrue(IslandRules.showsLive(on, inUse.copy(awake = false)))
+    }
+
+    @Test fun `do not disturb holds back reminders but not the alarm, a workout or a tap`() {
+        val quiet = inUse.copy(quiet = true)
+        assertFalse(IslandRules.takesMessage(on, quiet))
+        assertTrue(IslandRules.takesMessage(on, quiet, alarm = true))
+        assertTrue(IslandRules.showsLive(on, quiet))
+        assertTrue(IslandRules.tappable(on, quiet))
+    }
+
+    @Test fun `tapping the camera has its own switch`() {
+        assertTrue(IslandRules.tappable(on, inUse))
+        assertFalse(IslandRules.tappable(on.copy(tap = false), inUse))
     }
 
     @Test fun `it grows from the camera hole in the middle`() {
-        val s = IslandRules.spot(1080f, 498f, 0f, 582f, 110f, 110f, 2.77f, 0)
+        val s = IslandRules.spot(1080f, 498f, 0f, 582f, 110f, 110f, 2.77f)
         assertEquals(540f, s.cx, 0.1f)
         assertEquals(55f, s.cy, 0.1f)
         assertEquals(84f, s.size, 0.1f)
@@ -49,16 +70,8 @@ class IslandTest {
 
     @Test fun `no hole, a wide notch and a corner hole all mean the middle of the screen`() {
         listOf(floatArrayOf(0f, 0f, 0f, 0f), floatArrayOf(300f, 0f, 780f, 90f), floatArrayOf(40f, 0f, 130f, 100f)).forEach { (l, t, r, b) ->
-            assertEquals(540f, IslandRules.spot(1080f, l, t, r, b, 80f, 3f, 0).cx, 0.1f)
+            assertEquals(540f, IslandRules.spot(1080f, l, t, r, b, 80f, 3f).cx, 0.1f)
         }
-    }
-
-    @Test fun `moving the ring has a limit and never leaves the screen`() {
-        fun cy(shift: Int, bar: Float = 110f) = IslandRules.spot(1080f, 498f, 0f, 582f, bar, bar, 2f, shift).cy
-        assertEquals(59f, cy(2), 0.1f)
-        assertEquals(cy(8), cy(50), 0.1f)
-        // Radius 42 plus a ring of 5.
-        assertEquals(47f, cy(-8), 0.1f)
     }
 
     @Test fun `longer messages and ones with buttons stay longer, within limits`() {
@@ -71,5 +84,31 @@ class IslandTest {
         assertNull(IslandRules.next(emptyList()))
         assertEquals(1, IslandRules.next(listOf(message(1), message(2)))?.id)
         assertEquals(3, IslandRules.next(listOf(message(1), message(3, IslandKind.ALARM)))?.id)
+    }
+
+    @Test fun `the workout clock leaves out the pauses`() {
+        val c = WorkoutClock()
+        c.update(0, 0)
+        c.update(1, 10_000)
+        assertEquals("0:05", c.text(15_000))
+        c.update(2, 70_000)
+        assertEquals("1:00", c.text(500_000))
+        c.update(1, 100_000)
+        assertEquals("1:05", c.text(105_000))
+        assertEquals("1:01:00", c.text(100_000 + 3_600_000))
+        c.update(0, 200_000)
+        assertNull(c.text(200_000))
+        c.update(1, 300_000)
+        assertEquals("0:01", c.text(301_000))
+    }
+
+    @Test fun `no made-up time for a workout that ran before the app did`() {
+        val c = WorkoutClock()
+        c.update(null, 0)
+        c.update(1, 5_000)
+        assertNull(c.text(9_000))
+        c.update(2, 10_000)
+        c.update(1, 20_000)
+        assertNull(c.text(30_000))
     }
 }

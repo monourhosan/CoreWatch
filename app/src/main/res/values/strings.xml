@@ -1,8 +1,9 @@
 <resources>
-    <string name="app_name">CoreWatch</string>
+    <string name="app_name">Core Health</string>
     <string name="widget_text">Readiness, energy, steps and last night\'s sleep</string>
     <string name="widget_ready">Readiness</string>
     <string name="widget_energy">Energy</string>
     <string name="widget_steps">Steps</string>
     <string name="widget_sleep">Sleep</string>
+    <string name="island_service_text">Shows a black island around the camera for reminders, a running workout or a tap on the camera, also on the lock screen. It only draws the island, and opens your notifications when you swipe down on it. It can\'t read your screen or what you type.</string>
 </resources>

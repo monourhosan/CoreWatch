@@ -173,7 +173,7 @@ internal fun WeightPage(vm: AppViewModel) {
         val from = list.first().time
         val to = list.last().time
         val points = remember(list) { list.map { it.time to it.value } }
-        TimeChart(points, StepGreen, from, to, "Touch the chart to read a value.", { "${times.day(it.first)}: %.1f kg".format(it.second) }, listOf(from to times.day(from), to to times.day(to)), y = { "%.1f".format(it) }, gap = Long.MAX_VALUE, dots = list.size < 40, line = goal.toDouble().takeIf { it > 0 })
+        TimeChart(points, BodyPurple, from, to, "Touch the chart to read a value.", { "${times.day(it.first)}: %.1f kg".format(it.second) }, listOf(from to times.day(from), to to times.day(to)), y = { "%.1f".format(it) }, gap = Long.MAX_VALUE, dots = list.size < 40, line = goal.toDouble().takeIf { it > 0 })
     }
     if (list.isNotEmpty()) SectionCard {
         Title("Entries")
@@ -210,7 +210,7 @@ internal fun FoodPage(vm: AppViewModel, x: Insights?) {
     var meal by remember { mutableStateOf<Int?>(null) }
     SectionCard {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Dial(eaten / goal.toFloat(), CalorieOrange, "%,d".format(eaten), "of %,d kcal".format(goal), if (eaten <= goal) "%,d left".format(goal - eaten) else "%,d over".format(eaten - goal), size = 150.dp)
+            Dial(eaten / goal.toFloat(), FoodGreen, "%,d".format(eaten), "of %,d kcal".format(goal), if (eaten <= goal) "%,d left".format(goal - eaten) else "%,d over".format(eaten - goal), size = 150.dp)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) { Stat("Protein", "${macros[0]} g"); Stat("Carbs", "${macros[1]} g"); Stat("Fat", "${macros[2]} g") }
         if (g.body.weightKg > 0) Dim("Protein: about %.0f to %.0f g a day suit your weight, the higher number if you train.".format(g.body.weightKg * 0.8, g.body.weightKg * 1.6))
@@ -236,7 +236,7 @@ internal fun FoodPage(vm: AppViewModel, x: Insights?) {
         Dim("To lose weight slowly, eat 300 to 500 kcal less than the last two together. Less than 1,200 to 1,500 a day should be discussed with a doctor.")
     }
     GoalCard("Daily calorie goal", "%,d".format(goal), "kcal", { vm.setKcalGoal(goal - 100) }, { vm.setKcalGoal(goal + 100) }, null)
-    WeekLog("Eaten by day", CalorieOrange, logs, day, goal.toDouble(), { "%,.0f kcal".format(it) }) { d -> logs.on(LogKind.FOOD, d).sumOf { it.value } }
+    WeekLog("Eaten by day", FoodGreen, logs, day, goal.toDouble(), { "%,.0f kcal".format(it) }) { d -> logs.on(LogKind.FOOD, d).sumOf { it.value } }
     Dim("The built-in list has rough values for usual portions. For packed food, type in what the label says.")
     meal?.let { m -> FoodDialog(logs, MEALS[m], { meal = null }) { f, n ->
         vm.logs.add(LogEntry(LogKind.FOOD, System.currentTimeMillis(), (f.kcal * n).roundToInt().toDouble(), m.toDouble(), f.name + if (n == 1.0) "" else " × ${if (n % 1 == 0.0) "%.0f".format(n) else "%.1f".format(n)}", listOf(f.protein, f.carbs, f.fat).joinToString(";") { "${(it * n).roundToInt()}" }))
@@ -480,7 +480,7 @@ internal fun GlucosePage(vm: AppViewModel) {
     if (recent.size >= 2) SectionCard {
         Title("Last 30 days")
         val points = remember(recent, mg) { recent.map { it.time to if (mg) it.value * MG else it.value } }
-        TimeChart(points, SleepPurple, points.first().first, points.last().first, "Touch the chart to read a value.", { "${times.full(it.first)}: ${if (mg) "%.0f" else "%.1f"}".format(it.second) }, listOf(points.first().first to times.day(points.first().first), points.last().first to times.day(points.last().first)), y = { (if (mg) "%.0f" else "%.1f").format(it) }, gap = Long.MAX_VALUE, dots = true)
+        TimeChart(points, HeartRed, points.first().first, points.last().first, "Touch the chart to read a value.", { "${times.full(it.first)}: ${if (mg) "%.0f" else "%.1f"}".format(it.second) }, listOf(points.first().first to times.day(points.first().first), points.last().first to times.day(points.last().first)), y = { (if (mg) "%.0f" else "%.1f").format(it) }, gap = Long.MAX_VALUE, dots = true)
     }
     if (list.isNotEmpty()) SectionCard {
         Title("Entries")

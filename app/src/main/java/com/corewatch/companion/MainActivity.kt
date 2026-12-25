@@ -21,7 +21,7 @@ import androidx.compose.material.icons.filled.Watch
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.corewatch.companion.ui.FloatingTabBar
+import com.corewatch.companion.ui.TabBar
 import com.corewatch.companion.ui.MyWatchScreen
 import com.corewatch.companion.ui.TabItem
 import com.corewatch.companion.ui.TodayScreen
@@ -134,6 +134,10 @@ class MainActivity : ComponentActivity() {
                         }
                         return
                     }
+                    // adb ... --ei sport 0|1|2 or --ei face 0..100 (-1 = over): pretends a workout or a watch
+                    // face is going on, to see the island. Nothing is sent to the watch, unless you press a button in it.
+                    if (i.hasExtra("sport")) { vm.hub.sportState.value = i.getIntExtra("sport", 0); return }
+                    if (i.hasExtra("face")) { vm.hub.faceUploadProgress.value = i.getIntExtra("face", -1).takeIf { it in 0..100 }; return }
                     if (i.getBooleanExtra("probe", false)) { vm.ble.protocol.probe(); return }
                     // adb ... --es big 0118 [--ei days 30]: one read-only big-data request, reply in the log.
                     i.getStringExtra("big")?.toIntOrNull(16)?.let {
@@ -186,7 +190,7 @@ class MainActivity : ComponentActivity() {
         // Link to the watch on launch if we already have permission.
         val hasPerms = blePermissions.all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
         if (hasPerms && savedInstanceState == null) vm.connectWatch()
-        if (savedInstanceState == null) requestedPage = intent.getStringExtra(EXTRA_PAGE)
+        if (savedInstanceState == null) { requestedPage = intent.getStringExtra(EXTRA_PAGE); askToUnlock() }
 
         setContent {
             val mode by vm.themeMode.collectAsStateWithLifecycle()
@@ -210,14 +214,14 @@ class MainActivity : ComponentActivity() {
                     listOf(
                         TabItem("Today", Icons.Filled.Today),
                         TabItem("My Watch", Icons.Filled.Watch),
-                        TabItem("Face Gallery", Icons.Filled.Palette),
+                        TabItem("Faces", Icons.Filled.Palette),
                         TabItem("Health", Icons.Filled.Favorite),
                     )
                 }
 
                 Scaffold(
                     snackbarHost = { SnackbarHost(snackbar) },
-                    bottomBar = { FloatingTabBar(tabs, tab) { if (it == tab) home = it else tab = it } },
+                    bottomBar = { TabBar(tabs, tab) { if (it == tab) home = it else tab = it } },
                 ) { padding ->
                     val m = Modifier.padding(padding)
                     val goHome = home == tab
@@ -257,6 +261,7 @@ class MainActivity : ComponentActivity() {
                                 onConnect = { withBluetooth { vm.connectWatch() } },
                                 onRequestHealthAccess = ::requestHealthAccess,
                                 openPage = requestedPage?.takeIf { tabOf(it) == HEALTH },
+                                onProfile = { requestedPage = "profile" },
                                 onPageOpened = { requestedPage = null },
                                 goHome = goHome,
                                 onHome = onHome,
@@ -271,6 +276,13 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.getStringExtra(EXTRA_PAGE)?.let { requestedPage = it }
+        askToUnlock()
+    }
+
+    /** Opened from the island on the lock screen: the phone asks for the PIN or finger now, and then shows the page. */
+    private fun askToUnlock() {
+        val guard = getSystemService(android.app.KeyguardManager::class.java)
+        if (guard.isKeyguardLocked) guard.requestDismissKeyguard(this, null)
     }
 
     override fun onStart() {
@@ -292,7 +304,7 @@ class MainActivity : ComponentActivity() {
 
         private fun tabOf(page: String) = when (page) {
             com.corewatch.companion.reminders.Reminders.PAGE_SLEEP_REPORT -> HEALTH
-            "alarm" -> MY_WATCH
+            "alarm", "workout" -> MY_WATCH
             else -> TODAY
         }
 

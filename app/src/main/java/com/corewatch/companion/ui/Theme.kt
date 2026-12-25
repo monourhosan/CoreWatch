@@ -5,27 +5,42 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 
-val Teal = Color(0xFF00A98E)
-val HeartRed = Color(0xFFE2435A)
-val StepGreen = Color(0xFF2BB673)
-val OxygenBlue = Color(0xFF2A82E4)
-val SleepPurple = Color(0xFF7A66E0)
-val CalorieOrange = Color(0xFFF08A1E)
+// One colour for each kind of data, on every page: in icons, rings and charts. For text in these colours use [ink].
 
-/** The accent used for tabs, buttons and links (the same orange the iPhone watch app uses). */
-val Accent = Color(0xFFFF9F0A)
+/** The app's own colour, also of its icon: tabs, buttons and links. */
+val Accent = Color(0xFFFF2D55)
+val HeartRed = Color(0xFFFF2D55)
+
+/** Everything about moving: steps, distance, calories, effort and workouts. */
+val ActivityOrange = Color(0xFFFF5A1F)
+val SleepPurple = Color(0xFF5E5CE6)
+val OxygenBlue = Color(0xFF2AA5E0)
+val FoodGreen = Color(0xFF34B44F)
+val BodyPurple = Color(0xFFAF52DE)
+val BadgeGold = Color(0xFFFF9500)
+
+/** The watch is connected. */
+val LinkGreen = Color(0xFF34C759)
+
+/** Sleep stages. Checked to be told apart next to each other on white and on black, also by colour-blind people. */
+val DeepSleep = Color(0xFF6257E8)
+val LightSleep = Color(0xFF4A9CF5)
+val RemSleep = Color(0xFF17A398)
+val AwakeTime = Color(0xFFF0703F)
 
 private val lightScheme = lightColorScheme(
-    primary = Color(0xFFF08A00),
+    primary = Color(0xFFD70036),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFFFE6C2),
-    onPrimaryContainer = Color(0xFF3A2400),
-    tertiaryContainer = Color(0xFFFFE6C2),
-    onTertiaryContainer = Color(0xFF3A2400),
-    secondary = Color(0xFF4A7A8C),
-    secondaryContainer = Color(0xFFFFE6C2),
-    onSecondaryContainer = Color(0xFF3A2400),
+    primaryContainer = Color(0xFFFFE1E8),
+    onPrimaryContainer = Color(0xFF7A0021),
+    tertiaryContainer = Color(0xFFFFE1E8),
+    onTertiaryContainer = Color(0xFF7A0021),
+    secondary = Color(0xFF5B5B66),
+    secondaryContainer = Color(0xFFFFE1E8),
+    onSecondaryContainer = Color(0xFF7A0021),
     background = Color(0xFFF2F2F7),
     surface = Color(0xFFF2F2F7),
     surfaceVariant = Color(0xFFE5E5EA),
@@ -39,15 +54,15 @@ private val lightScheme = lightColorScheme(
 )
 
 private val darkScheme = darkColorScheme(
-    primary = Accent,
-    onPrimary = Color.Black,
-    primaryContainer = Color(0xFF4A3410),
-    onPrimaryContainer = Color(0xFFFFE6C2),
-    tertiaryContainer = Color(0xFF4A3410),
-    onTertiaryContainer = Color(0xFFFFE6C2),
-    secondary = Color(0xFF8FB5C4),
-    secondaryContainer = Color(0xFF4A3410),
-    onSecondaryContainer = Color(0xFFFFE6C2),
+    primary = Color(0xFFFF6482),
+    onPrimary = Color(0xFF2B0009),
+    primaryContainer = Color(0xFF4A1020),
+    onPrimaryContainer = Color(0xFFFFD9E0),
+    tertiaryContainer = Color(0xFF4A1020),
+    onTertiaryContainer = Color(0xFFFFD9E0),
+    secondary = Color(0xFFB9B9C2),
+    secondaryContainer = Color(0xFF4A1020),
+    onSecondaryContainer = Color(0xFFFFD9E0),
     background = Color.Black,
     surface = Color.Black,
     surfaceVariant = Color(0xFF2C2C2E),
@@ -63,4 +78,24 @@ private val darkScheme = darkColorScheme(
 @Composable
 fun CoreWatchTheme(dark: Boolean, content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = if (dark) darkScheme else lightScheme, content = content)
+}
+
+/** [tint] for text on a card or on the page: the same colour, only as much darker or lighter as reading needs. */
+@Composable
+internal fun ink(tint: Color): Color {
+    val c = MaterialTheme.colorScheme
+    // The harder one of page and card.
+    return tint.readableOn(if (c.background.luminance() > 0.4f) c.background else c.surfaceContainerHigh)
+}
+
+internal fun contrast(a: Color, b: Color): Float {
+    val x = a.luminance()
+    val y = b.luminance()
+    return (maxOf(x, y) + 0.05f) / (minOf(x, y) + 0.05f)
+}
+
+/** The first step from this colour toward black (or white) that has a contrast of 4.5 on [back]. */
+internal fun Color.readableOn(back: Color): Color {
+    val end = if (back.luminance() > 0.4f) Color.Black else Color.White
+    return (0..20).map { lerp(this, end, it / 20f) }.firstOrNull { contrast(it, back) >= 4.5f } ?: end
 }

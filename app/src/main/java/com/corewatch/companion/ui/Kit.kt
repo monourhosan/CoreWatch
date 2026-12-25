@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -52,17 +53,21 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -81,12 +86,12 @@ import kotlin.math.pow
 // Pieces shared by the pages of the Today tab.
 
 /** Status colours. They always come with a word, never alone. */
-internal val GoodGreen = Color(0xFF2BB673)
+internal val GoodGreen = Color(0xFF30B050)
 internal val FairAmber = Color(0xFFE59A12)
-internal val PoorRed = Color(0xFFE2435A)
+internal val PoorRed = Color(0xFFFF3B30)
 internal fun scoreTint(points: Int) = if (points >= 75) GoodGreen else if (points >= 50) FairAmber else PoorRed
 
-internal val EnergyBlue = Color(0xFF2A82E4)
+internal val EnergyBlue = Color(0xFF0A7AFF)
 
 /** Heart-rate zones from light to hard: one hue, stronger with every zone. */
 internal val ZoneTints = listOf(Color(0xFFF6B8A6), Color(0xFFEF8A72), Color(0xFFDD5743), Color(0xFFA92B22))
@@ -96,6 +101,52 @@ internal fun Title(text: String) = Text(text, style = MaterialTheme.typography.t
 
 @Composable
 internal fun Dim(text: String, modifier: Modifier = Modifier) = Text(text, modifier, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** The first line of a card: icon and name in the colour of the data, and on the right when it was measured. */
+@Composable
+internal fun CardTitle(icon: ImageVector, tint: Color, name: String, note: String? = null) {
+    val c = ink(tint)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(19.dp), tint = c)
+        Text(name, Modifier.weight(1f).padding(horizontal = 6.dp), color = c, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        note?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
+    }
+}
+
+/** Cuts "8 h 31 min" into its numbers (true) and units (false). Text without any number stays whole and counts as a number. */
+internal fun valueParts(text: String): List<Pair<String, Boolean>> {
+    val numbers = Regex("[0-9][0-9.,:/%-]*").findAll(text).toList()
+    if (numbers.isEmpty()) return listOf(text to true)
+    val out = mutableListOf<Pair<String, Boolean>>()
+    var at = 0
+    numbers.forEach { n ->
+        if (n.range.first > at) out += text.substring(at, n.range.first) to false
+        out += n.value to true
+        at = n.range.last + 1
+    }
+    if (at < text.length) out += text.substring(at) to false
+    return out
+}
+
+/** A value with big numbers and small grey units. */
+@Composable
+internal fun ValueText(text: String, modifier: Modifier = Modifier) {
+    val unit = SpanStyle(fontSize = 16.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(
+        buildAnnotatedString { valueParts(text).forEach { (s, big) -> if (big) append(s) else withStyle(unit) { append(s) } } },
+        modifier, fontSize = 28.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** The round button at the top of a tab that opens "About you". */
+@Composable
+internal fun PersonButton(onClick: () -> Unit) {
+    Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(38.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Person, "About you", Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
 
 /** A row of choices of which one is on. */
 @OptIn(ExperimentalMaterial3Api::class)

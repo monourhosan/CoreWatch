@@ -113,7 +113,7 @@ class Nudges(private val app: Context, private val hub: WatchHub) {
             app, n, Intent(app, Receiver::class.java).setAction(ACTION_TAKEN).putExtra(EXTRA_ID, id).putExtra(EXTRA_MINUTE, minute),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        notify(n, IslandKind.MEDICINE, "Time for ${m.name}", listOf(m.dose, SleepAnalysis.clockOfMinutes(minute)).filter { it.isNotBlank() }.joinToString(" · "), "medicine", listOf("Taken" to taken))
+        notify(n, IslandKind.MEDICINE, "Time for ${m.name}", listOf(m.dose, SleepAnalysis.clockOfMinutes(minute)).filter { it.isNotBlank() }.joinToString(" · "), "medicine", listOf("Taken" to taken), lockedTitle = "Time for a medicine")
         buzzIfWanted()
     }
 
@@ -125,7 +125,7 @@ class Nudges(private val app: Context, private val hub: WatchHub) {
         val add = PendingIntent.getBroadcast(
             app, ID_WATER, Intent(app, Receiver::class.java).setAction(ACTION_WATER), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        notify(ID_WATER, IslandKind.WATER, "Time for a glass of water", "%.1f of %.1f litres so far today.".format(had / 1000.0, goal / 1000.0), "water", listOf("I drank 250 ml" to add))
+        notify(ID_WATER, IslandKind.WATER, "Time for a glass of water", "%.1f of %.1f litres today".format(had / 1000.0, goal / 1000.0), "water", listOf("I drank 250 ml" to add))
         buzzIfWanted()
     }
 
@@ -179,7 +179,7 @@ class Nudges(private val app: Context, private val hub: WatchHub) {
     private fun showHeart(bpm: Int) = notify(
         ID_HEART, IslandKind.HEART, "High heart rate: $bpm bpm",
         "It went over your limit of ${prefs.nudges.heartHigh} while you seemed to be sitting still. Stress, coffee, fever or a loose strap can cause it. " +
-            "If it happens often, or you feel unwell, talk to a doctor.", "stress",
+            "If it happens often, or you feel unwell, talk to a doctor.", "stress", short = "$bpm",
     )
 
     /** Tells about a goal reached or a badge earned today, once. New badges are kept for good. */
@@ -217,7 +217,7 @@ class Nudges(private val app: Context, private val hub: WatchHub) {
         ringing?.cancel()
         Log.i("CoreWatch", "Alarm: ${if (onWrist) "buzzing the watch" else "ringing on the phone"}")
         // While the phone is in use the island has the buttons. When the phone itself rings, the alarm screen opens instead.
-        val inIsland = onWrist && hub.island.takes(alarm = true)
+        val inIsland = onWrist && hub.island.takesAlarm()
         val text = when {
             onWrist -> "Your watch is buzzing."
             hub.ble.state.value == ConnState.CONNECTED -> "You aren't wearing the watch, so the phone rings."
@@ -233,7 +233,7 @@ class Nudges(private val app: Context, private val hub: WatchHub) {
             channel = if (inIsland) CHANNEL_ISLAND else if (onWrist) CHANNEL_WRIST else CHANNEL_RING, insistent = !onWrist,
         )
         // With the app open no notification is needed to get to the buttons. From the background Android only allows this
-        // when the app may draw over other apps (the island's permission).
+        // while the island's service is switched on.
         if (!inIsland) runCatching { app.startActivity(alarmScreen()) }
         ringing = hub.scope.launch {
             repeat((RING_MS / 6_000).toInt()) {
@@ -276,11 +276,12 @@ class Nudges(private val app: Context, private val hub: WatchHub) {
 
     private fun notify(
         id: Int, kind: IslandKind, title: String, text: String, page: String?, actions: List<Pair<String, PendingIntent>> = emptyList(), channel: String = CHANNEL, insistent: Boolean = false,
+        short: String = kind.short, lockedTitle: String = title,
     ) {
         createChannels()
         fun base() = Notification.Builder(app, channel).setSmallIcon(R.drawable.ic_notify).setContentIntent(open(page, id)).setAutoCancel(true)
         // On a locked screen that hides private content only the app's name shows, not the health data.
-        val public = base().setContentTitle("CoreWatch").setContentText("New reminder").build()
+        val public = base().setContentTitle("Core Health").setContentText("New reminder").build()
         val n = base().setContentTitle(title).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
             .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public)
         if (id == ID_ALARM) {
@@ -293,7 +294,7 @@ class Nudges(private val app: Context, private val hub: WatchHub) {
         manager.notify(id, n.build().apply { if (insistent) flags = flags or Notification.FLAG_INSISTENT })
         if (id == ID_ALARM) {
             if (channel == CHANNEL_ISLAND) hub.island.show(IslandMessage(id, kind, title, text, actions.map { (label, i) -> label to { i.send() } }, lasts = RING_MS) { app.startActivity(alarmScreen()) })
-        } else hub.island.show(IslandMessage(id, kind, title, text, actions.map { (label, i) -> label to { i.send() } }) { manager.cancel(id); app.startActivity(page(page).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) })
+        } else hub.island.show(IslandMessage(id, kind, title, text, actions.map { (label, i) -> label to { i.send() } }, short, lockedTitle) { manager.cancel(id); app.startActivity(page(page).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) })
     }
 
     private fun alarmScreen() = Intent(app, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

@@ -177,7 +177,7 @@ private fun Player(steps: List<Step>, voice: Boolean, onEnd: (Int, Boolean) -> U
         Text(if (p.done) "Finished" else s.name, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         Text(s.hint.ifEmpty { " " }, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Dial(p.left / s.seconds.toFloat(), if (s.rest) OxygenBlue else StepGreen, clock(p.left), if (paused) "Paused" else if (s.rest) "Easy" else "Go", steps.getOrNull(p.index + 1)?.let { "Next: ${it.name}" } ?: "Last one", size = 210.dp)
+            Dial(p.left / s.seconds.toFloat(), if (s.rest) OxygenBlue else ActivityOrange, clock(p.left), if (paused) "Paused" else if (s.rest) "Easy" else "Go", steps.getOrNull(p.index + 1)?.let { "Next: ${it.name}" } ?: "Last one", size = 210.dp)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { jump(p.index - 1) }, Modifier.weight(1f)) { Text("Back") }
@@ -186,7 +186,7 @@ private fun Player(steps: List<Step>, voice: Boolean, onEnd: (Int, Boolean) -> U
         }
     }
     val total = steps.sumOf { it.seconds }
-    BarRow("Whole workout", "${clock(elapsed.coerceAtMost(total))} of ${clock(total)}", elapsed / total.toFloat(), StepGreen)
+    BarRow("Whole workout", "${clock(elapsed.coerceAtMost(total))} of ${clock(total)}", elapsed / total.toFloat(), ActivityOrange)
     TextButton(onClick = { onEnd(done, false) }, Modifier.fillMaxWidth()) { Text("End workout") }
 }
 
@@ -220,7 +220,7 @@ internal fun PlansPage(vm: AppViewModel, open: (String) -> Unit) {
         SectionCard {
             Title(p.name)
             Text(p.text)
-            BarRow("Sessions done", "$done of ${p.sessions.size}", done / p.sessions.size.toFloat(), StepGreen)
+            BarRow("Sessions done", "$done of ${p.sessions.size}", done / p.sessions.size.toFloat(), ActivityOrange)
             Button(onClick = { open("planned:${p.id}") }) { Text(if (done == 0) "Look at it" else if (done == p.sessions.size) "Finished" else "Go on") }
         }
     }
@@ -288,7 +288,7 @@ internal fun StrengthPage(vm: AppViewModel) {
         if (best.value > 0) SummaryRow("Most you could lift once, estimated", "%.0f kg".format(StrengthMath.oneRep(best.value, best.value2?.toInt() ?: 1)))
         SummaryRow("Best set", "${set(best)}, ${times.day(best.time)}")
         val days = mine.groupBy { times.day(it.time) }.values.map { l -> l.first().time to l.maxOf { StrengthMath.oneRep(it.value, it.value2?.toInt() ?: 1) } }
-        if (days.size >= 2 && best.value > 0) TimeChart(days, StepGreen, days.first().first, days.last().first, "Estimated best lift by day", { "${times.day(it.first)}: %.0f kg".format(it.second) }, listOf(days.first().first to times.day(days.first().first), days.last().first to times.day(days.last().first)), gap = Long.MAX_VALUE, dots = true)
+        if (days.size >= 2 && best.value > 0) TimeChart(days, ActivityOrange, days.first().first, days.last().first, "Estimated best lift by day", { "${times.day(it.first)}: %.0f kg".format(it.second) }, listOf(days.first().first to times.day(days.first().first), days.last().first to times.day(days.last().first)), gap = Long.MAX_VALUE, dots = true)
     }
 }
 

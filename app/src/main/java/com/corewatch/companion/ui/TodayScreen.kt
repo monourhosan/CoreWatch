@@ -32,10 +32,10 @@ import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.LocalDrink
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.MonitorWeight
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.SelfImprovement
@@ -91,34 +91,34 @@ private const val LOOK_BACK = "Progress"
 
 /** Everything the Today tab can open from its lists. */
 private enum class Tool(val key: String, val label: String, val group: String, val icon: ImageVector, val tint: Color) {
-    ENERGY("energy", "Energy", BODY, Icons.Filled.BatteryChargingFull, Color(0xFF0A84FF)),
-    STRESS("stress", "Stress", BODY, Icons.Filled.Psychology, Color(0xFF7A66E0)),
-    VITALS("vitals", "Vitals", BODY, Icons.Filled.MonitorHeart, Color(0xFFFF375F)),
-    PLAN("plan", "Tonight's sleep", BODY, Icons.Filled.Bedtime, Color(0xFF5E5CE6)),
-    FITNESS("fitness", "Fitness age", BODY, Icons.Filled.Spa, Color(0xFF2BB673)),
-    CYCLE("cycle", "Cycle", BODY, Icons.Filled.EventRepeat, Color(0xFFE2435A)),
+    ENERGY("energy", "Energy", BODY, Icons.Filled.BatteryChargingFull, EnergyBlue),
+    STRESS("stress", "Stress", BODY, Icons.Filled.Psychology, BodyPurple),
+    VITALS("vitals", "Vitals", BODY, Icons.Filled.MonitorHeart, HeartRed),
+    PLAN("plan", "Tonight's sleep", BODY, Icons.Filled.Bedtime, SleepPurple),
+    FITNESS("fitness", "Fitness age", BODY, Icons.Filled.Spa, FoodGreen),
+    CYCLE("cycle", "Cycle", BODY, Icons.Filled.EventRepeat, HeartRed),
 
-    LOAD("load", "Training load", TRAIN, Icons.Filled.TrendingUp, Color(0xFFF08A1E)),
-    GUIDED("guided", "Guided workouts", TRAIN, Icons.Filled.SelfImprovement, Color(0xFF30D158)),
-    PLANS("plans", "Training plans", TRAIN, Icons.Filled.DirectionsRun, Color(0xFF00A98E)),
-    TIMER("timer", "Interval timer", TRAIN, Icons.Filled.Timer, Color(0xFF0A84FF)),
+    LOAD("load", "Training load", TRAIN, Icons.Filled.TrendingUp, ActivityOrange),
+    GUIDED("guided", "Guided workouts", TRAIN, Icons.Filled.SelfImprovement, ActivityOrange),
+    PLANS("plans", "Training plans", TRAIN, Icons.Filled.DirectionsRun, ActivityOrange),
+    TIMER("timer", "Interval timer", TRAIN, Icons.Filled.Timer, BadgeGold),
     STRENGTH("strength", "Strength log", TRAIN, Icons.Filled.FitnessCenter, Color(0xFF8E8E93)),
-    WORKOUTS("workouts", "Your workouts", TRAIN, Icons.Filled.DirectionsWalk, Color(0xFF2BB673)),
+    WORKOUTS("workouts", "Your workouts", TRAIN, Icons.Filled.DirectionsWalk, ActivityOrange),
 
-    WATER("water", "Water", TRACK, Icons.Filled.LocalDrink, Color(0xFF2A82E4)),
-    FOOD("food", "Food", TRACK, Icons.Filled.Restaurant, Color(0xFFF08A1E)),
-    WEIGHT("weight", "Weight", TRACK, Icons.Filled.MonitorWeight, Color(0xFF2BB673)),
-    JOURNAL("journal", "Journal", TRACK, Icons.Filled.AutoStories, Color(0xFF7A66E0)),
-    MEDICINE("medicine", "Medicines", TRACK, Icons.Filled.Medication, Color(0xFF00A98E)),
-    GLUCOSE("glucose", "Blood sugar", TRACK, Icons.Filled.Bloodtype, Color(0xFFE2435A)),
-    BREATHE("breathe", "Breathing", TRACK, Icons.Filled.Air, Color(0xFF0A84FF)),
+    WATER("water", "Water", TRACK, Icons.Filled.LocalDrink, OxygenBlue),
+    FOOD("food", "Food", TRACK, Icons.Filled.Restaurant, FoodGreen),
+    WEIGHT("weight", "Weight", TRACK, Icons.Filled.MonitorWeight, BodyPurple),
+    JOURNAL("journal", "Journal", TRACK, Icons.Filled.AutoStories, SleepPurple),
+    MEDICINE("medicine", "Medicines", TRACK, Icons.Filled.Medication, OxygenBlue),
+    GLUCOSE("glucose", "Blood sugar", TRACK, Icons.Filled.Bloodtype, HeartRed),
+    BREATHE("breathe", "Breathing", TRACK, Icons.Filled.Air, EnergyBlue),
 
-    TRENDS("trends", "Trends", LOOK_BACK, Icons.Filled.BarChart, Color(0xFF0A84FF)),
-    CALENDAR("calendar", "Calendar", LOOK_BACK, Icons.Filled.CalendarMonth, Color(0xFFFF453A)),
-    BADGES("badges", "Records and badges", LOOK_BACK, Icons.Filled.EmojiEvents, Color(0xFFFF9F0A)),
-    CHALLENGES("challenges", "Challenges", LOOK_BACK, Icons.Filled.Flag, Color(0xFF30D158)),
+    TRENDS("trends", "Trends", LOOK_BACK, Icons.Filled.BarChart, EnergyBlue),
+    CALENDAR("calendar", "Calendar", LOOK_BACK, Icons.Filled.CalendarMonth, PoorRed),
+    BADGES("badges", "Records and badges", LOOK_BACK, Icons.Filled.EmojiEvents, BadgeGold),
+    CHALLENGES("challenges", "Challenges", LOOK_BACK, Icons.Filled.Flag, FoodGreen),
     REPORT("report", "Report", LOOK_BACK, Icons.Filled.Description, Color(0xFF8E8E93)),
-    COACH("coach", "Ask the coach", LOOK_BACK, Icons.Filled.Forum, Color(0xFF5E5CE6)),
+    COACH("coach", "Ask the coach", LOOK_BACK, Icons.Filled.Forum, SleepPurple),
 }
 
 /** The keys of all pages: those in the lists and those that only other pages open. */
@@ -221,7 +221,7 @@ private fun Front(vm: AppViewModel, x: Insights?, modifier: Modifier, scroll: an
                 Text("Today", fontSize = 34.sp, fontWeight = FontWeight.Bold)
                 Text((x?.date ?: LocalDate.now()).format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault())), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            androidx.compose.material3.IconButton(onClick = { open("profile") }) { Icon(Icons.Filled.Person, "About you", tint = MaterialTheme.colorScheme.primary) }
+            PersonButton { open("profile") }
         }
         if (x == null) {
             SectionCard { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { CircularProgressIndicator(); Text("Working out your numbers…") } }
@@ -230,7 +230,7 @@ private fun Front(vm: AppViewModel, x: Insights?, modifier: Modifier, scroll: an
             SectionCard {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Dial((r?.score ?: 0) / 100f, EnergyBlue, r?.score?.toString() ?: "--", "Readiness", r?.word ?: "No night yet") { open("readiness") }
-                    Dial((x.today.effort / 21).toFloat(), CalorieOrange, "%.1f".format(x.today.effort), "Effort", "Aim for ${x.focus.effort.start.toInt()}–${x.focus.effort.endInclusive.toInt()}") { open("load") }
+                    Dial((x.today.effort / 21).toFloat(), ActivityOrange, "%.1f".format(x.today.effort), "Effort", "Aim for ${x.focus.effort.start.toInt()}–${x.focus.effort.endInclusive.toInt()}") { open("load") }
                     val s = x.today.sleepScore
                     Dial((s ?: 0) / 100f, SleepPurple, s?.toString() ?: "--", "Sleep", x.today.sleepMin?.let { Scores.hm(it) } ?: "No night yet") { onHealthPage("sleepreport") }
                 }
@@ -250,20 +250,20 @@ private fun Front(vm: AppViewModel, x: Insights?, modifier: Modifier, scroll: an
             SectionCard {
                 Row(Modifier.clickable { open("move") }, verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Steps", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                        CardTitle(Icons.Filled.LocalFireDepartment, ActivityOrange, "Steps")
                         Row(verticalAlignment = Alignment.Bottom) { Text("%,d".format(steps), fontSize = 26.sp, fontWeight = FontWeight.Bold); Text(" of %,d".format(x.goals.steps), Modifier.padding(bottom = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                     Icon(Icons.Filled.ChevronRight, "Movement", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val times = rememberTimes()
                 fun hour(h: Int) = times.clock(x.midnight() + h * 3_600_000L).replace(":00", "")
-                BarChart(x.hourlySteps.map { it.toDouble() }, StepGreen, "${x.today.activeHours} active hours of 12, %.1f km".format(x.today.meters / 1000.0), { h -> "${hour(h)} to ${hour(h + 1)}: %,d steps".format(x.hourlySteps[h]) }, { h -> if (h % 6 == 0) hour(h) else null }, height = 90.dp)
+                BarChart(x.hourlySteps.map { it.toDouble() }, ActivityOrange, "${x.today.activeHours} active hours of 12, %.1f km".format(x.today.meters / 1000.0), { h -> "${hour(h)} to ${hour(h + 1)}: %,d steps".format(x.hourlySteps[h]) }, { h -> if (h % 6 == 0) hour(h) else null }, height = 90.dp)
             }
             x.energy.lastOrNull()?.let { e ->
                 SectionCard {
                     Row(Modifier.clickable { open("energy") }, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Energy", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                            CardTitle(Icons.Filled.BatteryChargingFull, EnergyBlue, "Energy")
                             Row(verticalAlignment = Alignment.Bottom) { Text("${e.level.roundToInt()}", fontSize = 26.sp, fontWeight = FontWeight.Bold); Text(" of 100 · ${Energy.word(e.level)}", Modifier.padding(bottom = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                         Icon(Icons.Filled.ChevronRight, "Energy", tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -326,10 +326,10 @@ private fun status(t: Tool, x: Insights?, logs: Logs, medicines: List<Medicine>)
 private fun QuickLog(vm: AppViewModel, open: (String) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         AssistChip({ vm.logs.add(LogEntry(LogKind.WATER, System.currentTimeMillis(), 250.0)); vm.hub.say("250 ml of water added") }, { Text("250 ml") }, leadingIcon = { Icon(Icons.Filled.LocalDrink, "Add water", tint = OxygenBlue) })
-        AssistChip({ open("food") }, { Text("Food") }, leadingIcon = { Icon(Icons.Filled.Restaurant, null, tint = CalorieOrange) })
+        AssistChip({ open("food") }, { Text("Food") }, leadingIcon = { Icon(Icons.Filled.Restaurant, null, tint = FoodGreen) })
         AssistChip({ open("journal") }, { Text("Mood") }, leadingIcon = { Icon(Icons.Filled.AssignmentTurnedIn, null, tint = SleepPurple) })
         AssistChip({ open("breathe") }, { Text("Breathe") }, leadingIcon = { Icon(Icons.Filled.Air, null, tint = EnergyBlue) })
-        AssistChip({ open("weight") }, { Text("Weight") }, leadingIcon = { Icon(Icons.Filled.MonitorWeight, null, tint = StepGreen) })
+        AssistChip({ open("weight") }, { Text("Weight") }, leadingIcon = { Icon(Icons.Filled.MonitorWeight, null, tint = BodyPurple) })
     }
 }
 

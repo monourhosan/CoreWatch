@@ -10,21 +10,21 @@
 
     <LinearLayout style="@style/WidgetColumn">
         <TextView android:id="@+id/w_ready" style="@style/WidgetValue" />
-        <TextView style="@style/WidgetLabel" android:text="@string/widget_ready" />
+        <TextView style="@style/WidgetLabel" android:text="@string/widget_ready" android:textColor="@color/widget_ready" />
     </LinearLayout>
 
     <LinearLayout style="@style/WidgetColumn">
         <TextView android:id="@+id/w_energy" style="@style/WidgetValue" />
-        <TextView style="@style/WidgetLabel" android:text="@string/widget_energy" />
+        <TextView style="@style/WidgetLabel" android:text="@string/widget_energy" android:textColor="@color/widget_energy" />
     </LinearLayout>
 
     <LinearLayout style="@style/WidgetColumn">
         <TextView android:id="@+id/w_steps" style="@style/WidgetValue" />
-        <TextView android:id="@+id/w_steps_label" style="@style/WidgetLabel" android:text="@string/widget_steps" />
+        <TextView android:id="@+id/w_steps_label" style="@style/WidgetLabel" android:text="@string/widget_steps" android:textColor="@color/widget_steps" />
     </LinearLayout>
 
     <LinearLayout style="@style/WidgetColumn">
         <TextView android:id="@+id/w_sleep" style="@style/WidgetValue" />
-        <TextView style="@style/WidgetLabel" android:text="@string/widget_sleep" />
+        <TextView style="@style/WidgetLabel" android:text="@string/widget_sleep" android:textColor="@color/widget_sleep" />
     </LinearLayout>
 </LinearLayout>

@@ -28,8 +28,6 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <!-- The ringing alarm shows its Stop and Snooze buttons over the lock screen. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
-    <!-- The island: messages around the camera while other apps are in front. Off until the user allows it. -->
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <!-- Health Connect: data this app writes -->
     <uses-permission android:name="android.permission.health.WRITE_HEART_RATE" />
@@ -54,8 +52,8 @@
     <application
         android:name=".CoreWatchApp"
         android:allowBackup="true"
-        android:icon="@drawable/ic_launcher"
-        android:roundIcon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.CoreWatch">
@@ -82,6 +80,20 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- Draws the island around the camera. Off until the user switches it on in the phone's accessibility settings. -->
+        <service
+            android:name=".island.IslandService"
+            android:exported="false"
+            android:label="Core Health island"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/island_service" />
+        </service>
+
         <receiver
             android:name=".ble.WatchLinkService$Restart"
             android:exported="false">
@@ -103,7 +115,7 @@
         <receiver
             android:name=".widget.TodayWidget"
             android:exported="false"
-            android:label="CoreWatch today">
+            android:label="Core Health today">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

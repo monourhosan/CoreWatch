@@ -68,7 +68,7 @@ class Report(val from: LocalDate, val to: LocalDate, val lines: List<ReportLine>
     fun writePdf(context: Context): File {
         val dir = File(context.cacheDir, "reports").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
-        val file = File(dir, "CoreWatch report $from to $to.pdf")
+        val file = File(dir, "Core Health report $from to $to.pdf")
         val doc = PdfDocument()
         val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(20, 20, 22); textSize = 10f }
         val bold = Paint(text).apply { typeface = Typeface.DEFAULT_BOLD }
@@ -108,7 +108,7 @@ class Report(val from: LocalDate, val to: LocalDate, val lines: List<ReportLine>
             )
         }
         room(40f); y += 14
-        canvas().drawText("Measured by a wrist watch and worked out by the CoreWatch app. Estimates, not a medical examination.", 40f, y, grey)
+        canvas().drawText("Measured by a wrist watch and worked out by the Core Health app. Estimates, not a medical examination.", 40f, y, grey)
         page?.let(doc::finishPage)
         file.outputStream().use { doc.writeTo(it) }
         doc.close()

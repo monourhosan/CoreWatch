@@ -72,7 +72,7 @@ fun SectionCard(
     content: @Composable () -> Unit,
 ) {
     val f = rememberFlashFraction(flashKey)
-    val bg = if (f <= 0f) container else lerp(container, Teal.copy(alpha = 0.45f), f)
+    val bg = if (f <= 0f) container else lerp(container, LinkGreen.copy(alpha = 0.45f), f)
     Card(colors = CardDefaults.cardColors(containerColor = bg), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
     }

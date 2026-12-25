@@ -99,10 +99,11 @@ internal fun TrendsPage(vm: AppViewModel, x: Insights) {
 }
 
 private fun Metric.tint() = when (this) {
-    Metric.STEPS, Metric.DISTANCE, Metric.ACTIVE, Metric.WEIGHT -> StepGreen
-    Metric.SLEEP, Metric.SLEEP_SCORE, Metric.STRESS, Metric.MOOD -> SleepPurple
+    Metric.STEPS, Metric.DISTANCE, Metric.ACTIVE, Metric.CALORIES, Metric.EFFORT -> ActivityOrange
+    Metric.WEIGHT, Metric.STRESS -> BodyPurple
+    Metric.SLEEP, Metric.SLEEP_SCORE, Metric.MOOD -> SleepPurple
     Metric.HEART, Metric.RESTING, Metric.PRESSURE -> HeartRed
-    Metric.CALORIES, Metric.EATEN, Metric.EFFORT -> CalorieOrange
+    Metric.EATEN -> FoodGreen
     else -> OxygenBlue
 }
 
@@ -125,13 +126,13 @@ internal fun CalendarPage(x: Insights, open: (String) -> Unit) {
                         drawArc(track, 0f, 360f, false, at, box, style = Stroke(w))
                         if (share > 0) drawArc(color, -90f, 360f * share.coerceIn(0.03f, 1f), false, at, box, style = Stroke(w, cap = StrokeCap.Round))
                     }
-                    ring(0f, (f?.steps ?: 0) / x.goals.steps.toFloat(), StepGreen)
+                    ring(0f, (f?.steps ?: 0) / x.goals.steps.toFloat(), ActivityOrange)
                     ring(4.dp.toPx(), (f?.sleepMin ?: 0) / x.goals.sleepMin.toFloat(), SleepPurple)
                 }
                 Text("${d.dayOfMonth}", fontSize = 11.sp, fontWeight = if (d == x.date) FontWeight.Bold else null, color = if (d > x.date) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { Legend(StepGreen, "Steps, outer ring"); Legend(SleepPurple, "Sleep, inner ring") }
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { Legend(ActivityOrange, "Steps, outer ring"); Legend(SleepPurple, "Sleep, inner ring") }
     }
     val m = x.days.filter { YearMonth.from(it.date) == month && it.hasData }
     if (m.isNotEmpty()) SectionCard {
@@ -167,7 +168,7 @@ internal fun BadgesPage(x: Insights) {
         Title("Badges, ${got.size} of ${x.badges.size}")
         got.forEach { b ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(Icons.Filled.EmojiEvents, null, tint = Accent)
+                Icon(Icons.Filled.EmojiEvents, null, tint = BadgeGold)
                 Column(Modifier.weight(1f)) { Text(b.name, fontWeight = FontWeight.SemiBold); Dim("${b.text} · ${b.earned!!.format(shortDay)}") }
             }
         }
@@ -175,7 +176,7 @@ internal fun BadgesPage(x: Insights) {
     val next = x.badges.filter { it.earned == null }.sortedByDescending { it.progress }
     if (next.isNotEmpty()) SectionCard {
         Title("Still to earn")
-        next.forEach { b -> BarRow(b.name, "${(b.progress * 100).toInt()}%", b.progress.toFloat(), Accent, "${b.text} · ${b.state}") }
+        next.forEach { b -> BarRow(b.name, "${(b.progress * 100).toInt()}%", b.progress.toFloat(), BadgeGold, "${b.text} · ${b.state}") }
     }
 }
 
@@ -185,9 +186,9 @@ internal fun ChallengesPage(x: Insights) {
         SectionCard {
             Row {
                 Text(c.name, Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text(if (c.done) "✓ Done" else c.left, color = if (c.done) GoodGreen else MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (c.done) "✓ Done" else c.left, color = if (c.done) ink(GoodGreen) else MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            BarRow("%,.0f of %,.0f %s".format(c.have, c.goal, c.unit), "${(c.progress * 100).toInt()}%", c.progress.toFloat(), if (c.done) GoodGreen else Accent, c.text)
+            BarRow("%,.0f of %,.0f %s".format(c.have, c.goal, c.unit), "${(c.progress * 100).toInt()}%", c.progress.toFloat(), if (c.done) GoodGreen else BadgeGold, c.text)
         }
     }
     Dim("These are challenges against yourself. Competing with friends needs an account and a server that all their data goes to, and this app has neither.")
