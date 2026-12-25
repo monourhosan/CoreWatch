@@ -4,11 +4,11 @@ import com.corewatch.companion.data.Reading
 import com.corewatch.companion.data.ReadingType
 import com.corewatch.companion.data.SleepSegment
 import com.corewatch.companion.data.SleepStage
+import com.corewatch.companion.insights.Baseline
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
 /** Personal details the report uses. 0 means "not set". */
 data class Profile(val age: Int, val heightCm: Float, val weightKg: Float) {
@@ -84,6 +84,12 @@ class SleepReport(
     val history: List<NightPoint>,
     val weekDebtMin: Int,
     val patterns: List<String>,
+    /** Null until there are enough days with the watch on. */
+    val regularity: Regularity?,
+    /** Heart rate through the night, and what its course says. */
+    val nightPulse: List<Pair<Long, Double>>,
+    val shape: NightShape?,
+    val shapeText: String?,
 )
 
 object SleepAnalysis {
@@ -121,16 +127,6 @@ object SleepAnalysis {
         return ((t.hour * 60 + t.minute) - 18 * 60 + 1440) % 1440
     }
 
-    private fun wakeMinutes(ms: Long): Int {
-        val t = Instant.ofEpochMilli(ms).atZone(zone)
-        return t.hour * 60 + t.minute
-    }
-
-    private fun sd(v: List<Int>): Double {
-        if (v.size < 2) return 0.0
-        val m = v.average()
-        return sqrt(v.sumOf { (it - m) * (it - m) } / v.size)
-    }
 
     fun isNight(r: Reading) = r.type == ReadingType.SLEEP && !r.isNap && r.value * 60 >= MIN_NIGHT_MIN
 
@@ -141,12 +137,42 @@ object SleepAnalysis {
 
     fun analyse(all: List<Reading>, profile: Profile, goalMin: Int, forNight: Reading? = null): SleepReport? {
         val night = forNight ?: lastNight(all) ?: return null
-        val nights = all.filter { isNight(it) && it.time <= night.time }.sortedBy { it.time }.takeLast(7)
+        val source = Source(all)
+        val nights = source.nights.filter { it.time <= night.time }.takeLast(7)
         val history = nights.map { n ->
-            val r = build(all, profile, goalMin, n, withHistory = false)
+            val r = build(source, profile, goalMin, n, withHistory = false)
             NightPoint(r.end, r.asleepMin, bedMinutes(r.start), r.score, n.id == night.id)
         }
-        return build(all, profile, goalMin, night, withHistory = true, history = history)
+        return build(source, profile, goalMin, night, withHistory = true, history = history)
+    }
+
+    /** The same report without the week around it, which takes a fraction of the time. The score is the same. */
+    fun rate(all: List<Reading>, profile: Profile, goalMin: Int, night: Reading): SleepReport = build(Source(all), profile, goalMin, night, withHistory = false)
+
+    /** How far back a report looks. */
+    const val LOOK_BACK_DAYS = 45
+
+    /** The readings, sorted out once for all nights of a report. */
+    private class Source(val all: List<Reading>) {
+        val sleep = all.filter { it.type == ReadingType.SLEEP }.sortedBy { it.time }
+        val nights = sleep.filter(::isNight)
+        private val pulse = all.filter { it.type == ReadingType.HEART_RATE && it.value > 30 }.sortedBy { it.time }.map { it.time to it.value }
+        val pulseTimes = pulse.map { it.first }
+        private val inNight = HashMap<String, List<Pair<Long, Double>>>()
+        private val shapes = HashMap<String, NightShape?>()
+
+        fun pulse(from: Long, to: Long): List<Pair<Long, Double>> {
+            fun first(t: Long) = pulseTimes.binarySearch(t).let { i -> if (i < 0) -i - 1 else { var k = i; while (k > 0 && pulseTimes[k - 1] == t) k--; k } }
+            return pulse.subList(first(from), first(to + 1).coerceAtLeast(first(from)))
+        }
+
+        fun span(n: Reading): Pair<Long, Long> {
+            val s = n.segments.orEmpty()
+            return (s.minOfOrNull { it.start } ?: n.time) to (s.maxOfOrNull { it.end } ?: (n.endTime ?: n.time))
+        }
+
+        fun pulse(n: Reading) = inNight.getOrPut(n.id) { span(n).let { (a, b) -> pulse(a, b) } }
+        fun shape(n: Reading) = shapes.getOrPut(n.id) { span(n).let { (a, b) -> NightShape.of(pulse(n), a, b) } }
     }
 
     private fun stagePct(n: Reading): Pair<Double, Double>? {
@@ -158,17 +184,11 @@ object SleepAnalysis {
         return if (t <= 0) null else d * 100.0 / t to r * 100.0 / t
     }
 
-    private fun nightHr(all: List<Reading>, n: Reading): List<Double> {
-        val s = n.segments.orEmpty()
-        val a = s.minOfOrNull { it.start } ?: n.time
-        val b = s.maxOfOrNull { it.end } ?: (n.endTime ?: n.time)
-        return all.filter { it.type == ReadingType.HEART_RATE && it.time in a..b && it.value > 30 }.map { it.value }
-    }
-
     private fun build(
-        all: List<Reading>, profile: Profile, goalMin: Int, night: Reading,
+        source: Source, profile: Profile, goalMin: Int, night: Reading,
         withHistory: Boolean, history: List<NightPoint> = emptyList(),
     ): SleepReport {
+        val all = source.all
         val segs = night.segments.orEmpty().filter { it.stage != SleepStage.NAP }.sortedBy { it.start }
         val hasStages = segs.any { it.stage == SleepStage.DEEP || it.stage == SleepStage.LIGHT || it.stage == SleepStage.REM }
 
@@ -196,16 +216,19 @@ object SleepAnalysis {
         val debt = (goalMin - asleep).coerceAtLeast(0)
 
         // The nights before this one (real nights only), newest first, up to a week.
-        val prior = all.filter { isNight(it) && it.time < night.time }.sortedByDescending { it.time }.take(7)
+        val before = source.nights.filter { it.time < night.time && it.time > night.time - LOOK_BACK_DAYS * 86_400_000L }.asReversed()
+        val prior = before.take(7)
 
         // Night-time heart rate and oxygen.
-        val hrNight = nightHr(all, night)
-        val hrDay = all.filter { it.type == ReadingType.HEART_RATE && it.time in (start - 14 * 3_600_000)..start && it.value > 30 }.map { it.value }
+        val hrNight = source.pulse(night).map { it.second }
+        val hrDay = source.pulse(start - 14 * 3_600_000, start).map { it.second }
         val nightHrAvg = hrNight.takeIf { it.size >= 5 }?.average()
         val nightHrMin = hrNight.takeIf { it.size >= 5 }?.min()
         val dip = if (nightHrAvg != null && hrDay.size >= 5) (hrDay.average() - nightHrAvg) / hrDay.average() * 100 else null
-        val priorHr = prior.mapNotNull { p -> nightHr(all, p).takeIf { it.size >= 5 }?.average() }
-        val hrBaseline = priorHr.takeIf { it.size >= 3 }?.average()
+        // The middle of the last four weeks, so a few odd nights (or a week of flu) don't become "usual".
+        val priorHr = before.take(Baseline.LENGTH).mapNotNull { p -> source.pulse(p).takeIf { it.size >= 5 }?.map { it.second }?.average() }
+        val hrBaseline = Baseline.of(priorHr, min = 3)?.usual
+        val shape = source.shape(night)
         val spo = all.filter { it.type == ReadingType.SPO2 && it.time in (start - 30 * 60_000)..end && it.value > 50 }.map { it.value }
         val spoAvg = spo.takeIf { it.isNotEmpty() }?.average()
         val spoMin = spo.takeIf { it.isNotEmpty() }?.min()
@@ -245,24 +268,21 @@ object SleepAnalysis {
             }
             factors += Factor("Sleep efficiency", p, 15.0, "$efficiency%", "85% or more", verdict(p, 15.0), why)
         }
-        // Regularity (15): how steady bed and wake times are over the last nights, this one included.
-        val window = (listOf(night) + prior).take(7)
-        var bedSd: Double? = null
-        var usualBed: Int? = null
-        if (window.size >= 3) {
-            val beds = window.map { bedMinutes(it.segments?.minOfOrNull { s -> s.start } ?: it.time) }
-            val wakes = window.map { wakeMinutes(it.segments?.maxOfOrNull { s -> s.end } ?: (it.endTime ?: it.time)) }
-            val bSd = sd(beds); val wSd = sd(wakes)
-            bedSd = bSd
-            usualBed = (beds.average().roundToInt() + 18 * 60) % 1440
-            val spread = (bSd + wSd) / 2
-            val p = interp(spread, 30.0 to 15.0, 60.0 to 10.0, 90.0 to 5.0, 150.0 to 0.0)
-            val earliest = beds.min(); val latest = beds.max()
+        // Regularity (15): whether the last two weeks had sleep and waking at the same times.
+        val beds = (listOf(night) + prior).take(7).map { bedMinutes(source.span(it).first) }
+        val usualBed = if (beds.size >= 3) (beds.average().roundToInt() + 18 * 60) % 1440 else null
+        val regularity = SleepRegularity.of(source.sleep, source.pulseTimes, end)
+        if (regularity != null) {
+            val i = regularity.index
+            val times = if (beds.size >= 3) " Your last ${beds.size} nights began between ${clockOfMinutes(beds.min() + 18 * 60)} and ${clockOfMinutes(beds.max() + 18 * 60)}." else ""
             factors += Factor(
-                "Sleep regularity", p, 15.0, "bedtime varies ±${bSd.roundToInt()} min", "within ±30 min", verdict(p, 15.0),
-                if (spread <= 30) "Your bed and wake times were steady over the last ${window.size} nights. A steady schedule is linked to better sleep and health."
-                else "Over the last ${window.size} nights you went to bed anywhere from ${clockOfMinutes(earliest + 18 * 60)} to ${clockOfMinutes(latest + 18 * 60)}. " +
-                    "An irregular schedule is like constant jet lag: it lowers sleep quality even when the hours add up. Steadiness matters as much as length.",
+                "Sleep regularity", SleepRegularity.points(i) * 0.15, 15.0, "$i of 100", "${SleepRegularity.HIGH} or more",
+                when { i >= SleepRegularity.HIGH -> Verdict.GOOD; i >= SleepRegularity.LOW -> Verdict.OK; else -> Verdict.POOR },
+                when {
+                    i >= SleepRegularity.HIGH -> "You slept at almost the same times over the last ${regularity.days} days. In a large study that said more about long-term health than the number of hours."
+                    i >= SleepRegularity.LOW -> "That is about as regular as most people are. It compares every minute of the last ${regularity.days} days with the same minute a day later: asleep or awake.$times"
+                    else -> "Your sleep moved around a lot over the last ${regularity.days} days.$times An irregular schedule is like constant jet lag: it lowers sleep quality even when the hours add up."
+                },
             )
         }
         if (hasStages) {
@@ -460,6 +480,7 @@ object SleepAnalysis {
             deep, light, rem, hasStages, segs, factors, well, improve,
             nightHrAvg?.roundToInt(), nightHrMin?.roundToInt(), dip?.roundToInt(), spoAvg?.roundToInt(), spoMin?.roundToInt(),
             prior.size, recentAvg, shift, range, debt, notes, history, weekDebt, patterns,
+            regularity, source.pulse(night), shape, shape?.meaning(before.take(Baseline.LENGTH).mapNotNull { source.shape(it) }),
         )
     }
 

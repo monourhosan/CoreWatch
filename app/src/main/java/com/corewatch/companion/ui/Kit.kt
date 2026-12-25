@@ -36,6 +36,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +55,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -71,6 +74,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.corewatch.companion.sleep.SleepRow
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -152,8 +156,18 @@ internal fun PersonButton(onClick: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun <T> Choices(options: List<T>, selected: T?, label: (T) -> String, onPick: (T) -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { o -> FilterChip(selected = o == selected, onClick = { onPick(o) }, label = { Text(label(o)) }) }
+    val scroll = rememberScrollState()
+    // A choice that is already made when the page opens may be far to the right. Only this row may move, not the page.
+    val first = remember { selected }
+    var place by remember { mutableStateOf<IntRange?>(null) }
+    LaunchedEffect(place) { place?.let { if (it.last > scroll.viewportSize) scroll.scrollTo((it.first + it.last - scroll.viewportSize) / 2) } }
+    Row(Modifier.fillMaxWidth().horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { o ->
+            FilterChip(
+                selected = o == selected, onClick = { onPick(o) }, label = { Text(label(o)) },
+                modifier = if (o == first && place == null) Modifier.onGloballyPositioned { val x = it.positionInParent().x.toInt(); place = x..x + it.size.width } else Modifier,
+            )
+        }
     }
 }
 
@@ -170,6 +184,12 @@ internal fun BarRow(name: String, value: String, share: Float, color: Color, exp
         }
         explain?.let { Dim(it) }
     }
+}
+
+/** Instead of an empty page or a weak number: how far the app is with getting to know the user. */
+@Composable
+internal fun Learning(have: Int, need: Int, what: String, text: String) {
+    BarRow("Learning", "$have of $need $what", have / need.toFloat(), LightSleep, text)
 }
 
 /** A ring that can be tapped, with its value inside and its name below. */
@@ -189,7 +209,8 @@ internal fun Dial(progress: Float, color: Color, value: String, label: String, s
                 drawArc(track, 0f, 360f, false, at, box, style = stroke)
                 if (progress > 0f) drawArc(color, -90f, 360f * progress.coerceIn(0.02f, 1f), false, at, box, style = stroke)
             }
-            Text(value, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            // A word needs more room than a number.
+            Text(value, fontSize = if (value.firstOrNull()?.isLetter() == true) 17.sp else 21.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
         Text(label, Modifier.padding(top = 6.dp), fontSize = 14.sp, fontWeight = FontWeight.Medium)
         Text(sub ?: " ", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -255,13 +276,14 @@ private fun Modifier.touch(onPick: (Float) -> Unit) = this
 
 /**
  * A line over time. Touching it shows the value at that place in the line above the chart. Where there was no sample for
- * longer than [gap] the line is broken, instead of inventing values.
+ * longer than [gap] the line is broken, instead of inventing values. [band] is a range of values drawn behind the line.
  */
 @Composable
 internal fun TimeChart(
     points: List<Pair<Long, Double>>, color: Color, from: Long, to: Long, title: String, read: (Pair<Long, Double>) -> String,
     x: List<Pair<Long, String>>, y: (Double) -> String = { "%.0f".format(it) }, lo: Double? = null, hi: Double? = null,
     gap: Long = 45 * 60_000L, height: Dp = 170.dp, dots: Boolean = false, line: Double? = null, shade: List<LongRange> = emptyList(),
+    band: ClosedFloatingPointRange<Double>? = null,
 ) {
     var at by remember(points) { mutableStateOf<Float?>(null) }
     val m = rememberTextMeasurer()
@@ -275,7 +297,7 @@ internal fun TimeChart(
     val picked = at?.let { f -> val t = from + (f / plot * span).toLong(); points.minByOrNull { abs(it.first - t) } }
     Text(picked?.let(read) ?: title, fontSize = 13.sp, color = if (picked != null) ink else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = if (picked != null) FontWeight.SemiBold else null)
     Canvas(Modifier.fillMaxWidth().height(height).semantics { contentDescription = "Chart. $title" }.touch { at = it }) {
-        val values = points.map { it.second } + listOfNotNull(line)
+        val values = points.map { it.second } + listOfNotNull(line, band?.start, band?.endInclusive)
         val a = axis(ticks(lo ?: (values.minOrNull() ?: 0.0), hi ?: (values.maxOrNull() ?: 1.0)), y, m, style, grid)
         plot = a.right / size.width
         fun px(t: Long) = ((t - from).toDouble() / span * a.right).toFloat()
@@ -284,6 +306,7 @@ internal fun TimeChart(
             val e = px(r.last).coerceIn(0f, a.right)
             if (e > l) drawRect(shadeColor.copy(alpha = 0.5f), Offset(l, a.top), Size(e - l, a.bottom - a.top))
         }
+        band?.let { drawRect(color.copy(alpha = 0.14f), Offset(0f, a.y(it.endInclusive)), Size(a.right, a.y(it.start) - a.y(it.endInclusive))) }
         line?.let { drawLine(ink.copy(alpha = 0.5f), Offset(0f, a.y(it)), Offset(a.right, a.y(it)), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))) }
         val path = Path()
         points.forEachIndexed { i, p ->
@@ -340,11 +363,85 @@ internal fun BarChart(
     }
 }
 
+/**
+ * Bars in two parts, [high] on top of [low]. [usual] marks the usual height of each bar with a short line, so that what is
+ * still to come can be seen as well. Touching a bar shows its values in the line above.
+ */
+@Composable
+internal fun StackChart(
+    low: List<Double>, high: List<Double>, lowColor: Color, highColor: Color, title: String, read: (Int) -> String, labels: (Int) -> String?, usual: List<Double>? = null, height: Dp = 150.dp,
+) {
+    var picked by remember(low, high) { mutableStateOf<Int?>(null) }
+    val m = rememberTextMeasurer()
+    val style = TextStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    val ink = MaterialTheme.colorScheme.onSurface
+    var plot by remember { mutableStateOf(1f) }
+    Text(picked?.let(read) ?: title, fontSize = 13.sp, color = if (picked != null) ink else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = if (picked != null) FontWeight.SemiBold else null)
+    Canvas(Modifier.fillMaxWidth().height(height).semantics { contentDescription = "Chart. $title" }.touch { f -> picked = (f / plot * low.size).toInt().coerceIn(0, low.lastIndex) }) {
+        val top = low.indices.maxOf { maxOf(low[it] + high[it], usual?.get(it) ?: 0.0) }
+        val a = axis(ticks(0.0, top.coerceAtLeast(1e-6)), { "%,.0f".format(it) }, m, style, grid)
+        plot = a.right / size.width
+        val slot = a.right / low.size
+        val w = (slot * 0.7f).coerceAtMost(24.dp.toPx())
+        fun part(left: Float, from: Float, to: Float, c: Color, round: Boolean) {
+            val r = if (round) minOf(4.dp.toPx(), w / 2, to - from) else 0f
+            drawPath(Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(left, from, left + w, to, CornerRadius(r), CornerRadius(r), CornerRadius.Zero, CornerRadius.Zero)) }, c)
+        }
+        low.indices.forEach { i ->
+            val left = slot * i + (slot - w) / 2
+            val fade = if (picked == null || picked == i) 1f else 0.4f
+            val middle = a.y(low[i])
+            val end = a.y(low[i] + high[i])
+            val both = low[i] > 0 && middle - end >= 2.dp.toPx()
+            if (low[i] > 0) part(left, minOf(middle, a.bottom - 1), a.bottom, lowColor.copy(alpha = lowColor.alpha * fade), !both)
+            // A thin gap keeps the two parts apart without relying on their colours.
+            if (both) part(left, end, middle - 1.dp.toPx(), highColor.copy(alpha = highColor.alpha * fade), true)
+            else if (low[i] <= 0 && high[i] > 0) part(left, minOf(end, a.bottom - 1), a.bottom, highColor.copy(alpha = highColor.alpha * fade), true)
+            usual?.get(i)?.takeIf { it > 0 }?.let { drawLine(ink.copy(alpha = 0.6f), Offset(slot * i + slot * 0.08f, a.y(it)), Offset(slot * (i + 1) - slot * 0.08f, a.y(it)), 1.5.dp.toPx()) }
+        }
+        below(low.indices.mapNotNull { i -> labels(i)?.let { slot * i + slot / 2 to it } }, a, m, style)
+    }
+}
+
 /** Hours for the axis of a chart over one day. */
 @Composable
 internal fun dayAxis(midnight: Long): List<Pair<Long, String>> {
     val times = rememberTimes()
     return remember(midnight, times) { listOf(0, 6, 12, 18).map { h -> (midnight + h * 3_600_000L) to times.clock(midnight + h * 3_600_000L).replace(":00", "") } }
+}
+
+/**
+ * Two weeks of sleep under each other, each row from 18:00 to 18:00. How regular somebody sleeps is seen at once: the bars
+ * stand in line or they don't. Where the watch was off the row is empty. [usual] are the usual start and end of the night.
+ */
+@Composable
+internal fun NightsPicture(rows: List<SleepRow>, usual: Pair<Int, Int>?) {
+    val m = rememberTextMeasurer()
+    val style = TextStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+    val track = MaterialTheme.colorScheme.surfaceVariant
+    val ink = MaterialTheme.colorScheme.onSurface
+    val times = rememberTimes()
+    val hours = remember(rows, times) { listOf(18, 0, 6, 12).map { h -> times.clock(rows.last().day.atTime(h, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()).replace(":00", "") } }
+    val row = 17.dp
+    Canvas(Modifier.fillMaxWidth().height(row * rows.size + 20.dp).semantics { contentDescription = "Your sleep in the last ${rows.size} days, one row for each day" }) {
+        val names = rows.map { m.measure("${it.day.letter()} ${it.day.dayOfMonth}", style) }
+        val left = names.maxOf { it.size.width } + 8.dp.toPx()
+        val wide = size.width - left
+        fun x(minute: Int) = left + wide * minute / 1440f
+        val h = row.toPx()
+        listOf(0, 360, 720, 1080).forEach { drawLine(track, Offset(x(it), 0f), Offset(x(it), h * rows.size), 1.dp.toPx()) }
+        rows.forEachIndexed { i, r ->
+            val top = i * h + h * 0.18f
+            val tall = h * 0.64f
+            drawText(names[i], topLeft = Offset(0f, i * h + (h - names[i].size.height) / 2))
+            fun bar(s: IntRange, c: Color) = drawRoundRect(c, Offset(x(s.first), top), Size((x(s.last) - x(s.first)).coerceAtLeast(1f), tall), CornerRadius(2.dp.toPx()))
+            r.worn.forEach { bar(it, track) }
+            r.asleep.forEach { bar(it, SleepPurple) }
+        }
+        usual?.toList()?.forEach { t -> if (t in 0..1440) drawLine(ink.copy(alpha = 0.55f), Offset(x(t), 0f), Offset(x(t), h * rows.size), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))) }
+        hours.forEachIndexed { i, s -> val t = m.measure(s, style); drawText(t, topLeft = Offset((x(i * 360) - if (i == 0) 0f else t.size.width / 2f), size.height - t.size.height)) }
+    }
 }
 
 // ---------------------------------------------------------------- month

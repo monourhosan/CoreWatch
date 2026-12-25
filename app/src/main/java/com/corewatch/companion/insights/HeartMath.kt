@@ -56,11 +56,11 @@ object HeartMath {
 
     /**
      * Resting heart rate: the lowest average of three samples in a row (half an hour at the usual pace). A single low
-     * sample can be a misreading.
+     * sample can be a misreading. Three samples within a few minutes only come from a workout, where nobody is at rest.
      */
     fun resting(samples: List<Pair<Long, Double>>): Int? =
         if (samples.size < 12) null
-        else samples.windowed(3).filter { it.last().first - it.first().first in 1..45 * MINUTE.toLong() }
+        else samples.windowed(3).filter { it.last().first - it.first().first in 15 * MINUTE.toLong()..45 * MINUTE.toLong() }
             .minOfOrNull { w -> w.sumOf { it.second } / 3 }?.roundToInt()
 
     /** The middle value of the last 14 resting rates (oldest first), or null without any. */

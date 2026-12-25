@@ -67,6 +67,8 @@ fun RemindersPage(vm: AppViewModel) {
             vm.setReminders(s.copy(morning = it))
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SignsSwitches(vm)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         SwitchRow("Watch battery low", "When the watch drops to ${ReminderRules.BATTERY_LOW}%, so it doesn't run empty at night.", s.battery) {
             vm.setReminders(s.copy(battery = it))
         }
@@ -117,6 +119,14 @@ fun RemindersPage(vm: AppViewModel) {
     }
 }
 
+/** When body signs may show up in the morning notice. Also on the page of the signs themselves. */
+@Composable
+internal fun SignsSwitches(vm: AppViewModel) {
+    val s by vm.reminders.collectAsStateWithLifecycle()
+    SwitchRow("Major body signs", "In place of the morning summary, when your heart beat clearly faster than usual for several nights. At most once a day, never at night.", s.signs) { vm.setReminders(s.copy(signs = it)) }
+    if (s.signs) SwitchRow("Minor signs too", "They come more often and mostly have a simple reason.", s.minorSigns) { vm.setReminders(s.copy(minorSigns = it)) }
+}
+
 /** A wake-up alarm that buzzes the watch, so nobody else wakes up. */
 @Composable
 private fun AlarmCard(vm: AppViewModel) {
@@ -129,21 +139,27 @@ private fun AlarmCard(vm: AppViewModel) {
                 Text(SleepAnalysis.clockOfMinutes(n.alarmMinute), Modifier.weight(1f), fontSize = 28.sp, fontWeight = FontWeight.Bold)
                 OutlinedButton(onClick = { picking = true }) { Text("Change") }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                java.time.DayOfWeek.entries.forEach { d ->
-                    val bit = 1 shl (d.value - 1)
-                    val on = n.alarmDays and bit != 0
-                    androidx.compose.material3.Surface(
-                        onClick = { vm.setNudges(n.copy(alarmDays = n.alarmDays xor bit)) }, shape = androidx.compose.foundation.shape.CircleShape,
-                        color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    ) { androidx.compose.foundation.layout.Box(Modifier.padding(4.dp).width(32.dp).padding(vertical = 6.dp), contentAlignment = Alignment.Center) { Text(d.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.getDefault())) } }
-                }
-            }
-            if (n.alarmDays == 0) Text("Pick at least one day.", color = MaterialTheme.colorScheme.error)
+            DayPicker(n.alarmDays) { vm.setNudges(n.copy(alarmDays = it)) }
         }
     }
     if (picking) TimeDialog("Wake me at", n.alarmMinute, { picking = false }) { vm.setNudges(n.copy(alarmMinute = it)); picking = false }
+}
+
+/** Seven round buttons for the days of the week. [days]: bit 0 = Monday. */
+@Composable
+private fun DayPicker(days: Int, onChange: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        java.time.DayOfWeek.entries.forEach { d ->
+            val bit = 1 shl (d.value - 1)
+            val on = days and bit != 0
+            androidx.compose.material3.Surface(
+                onClick = { onChange(days xor bit) }, shape = androidx.compose.foundation.shape.CircleShape,
+                color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+            ) { androidx.compose.foundation.layout.Box(Modifier.padding(4.dp).width(32.dp).padding(vertical = 6.dp), contentAlignment = Alignment.Center) { Text(d.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.getDefault())) } }
+        }
+    }
+    if (days == 0) Text("Pick at least one day.", color = MaterialTheme.colorScheme.error)
 }
 
 /** The black island around the camera hole, like the Dynamic Island of an iPhone. */
@@ -192,6 +208,8 @@ private fun IslandCard(vm: AppViewModel) {
 @Composable
 private fun NudgeCards(vm: AppViewModel) {
     val n by vm.nudges.collectAsStateWithLifecycle()
+    var weighAt by remember { mutableStateOf(false) }
+    if (weighAt) TimeDialog("Step on the scale at", n.weighMinute, { weighAt = false }) { vm.setNudges(n.copy(weighMinute = it)); weighAt = false }
     SectionCard {
         SwitchRow("Time to move", "Shortly before the end of an hour with fewer than 250 steps, from 9 in the morning to 9 at night, while you wear the watch.", n.move) { vm.setNudges(n.copy(move = it)) }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -200,6 +218,15 @@ private fun NudgeCards(vm: AppViewModel) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         SwitchRow("High heart rate", "When it goes above your limit while you sit still. The watch measures every 10 minutes, so this is no emergency alarm.", n.heart) { vm.setNudges(n.copy(heart = it)) }
         if (n.heart) Choices(listOf(100, 110, 120, 130, 140), n.heartHigh, { "$it bpm" }) { vm.setNudges(n.copy(heartHigh = it)) }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SwitchRow("Step on the scale", "Once or twice a week shows where your weight is going. Quiet on days when you did it already.", n.weigh) { vm.setNudges(n.copy(weigh = it)) }
+        if (n.weigh) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("At ${SleepAnalysis.clockOfMinutes(n.weighMinute)}", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                OutlinedButton(onClick = { weighAt = true }) { Text("Change") }
+            }
+            DayPicker(n.weighDays) { vm.setNudges(n.copy(weighDays = it)) }
+        }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         SwitchRow("Weekly report", "Monday morning at 9.", n.week) { vm.setNudges(n.copy(week = it)) }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

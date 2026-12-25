@@ -56,7 +56,23 @@ object Routines {
     private val dips = "Chair dips" to "Hands on a steady chair, elbows back"
     private val superman = "Superman" to "Lie face down, lift arms and legs"
 
+    /** The watch's code for outdoor walking. */
+    private const val WALK = 11
+
+    /** Three minutes fast and three easy, five times: raised fitness and leg strength more than steady walking (Nemoto et al. 2007, people around 63). */
+    private val fastWalk = buildList {
+        add(Step("Easy walk", 300, rest = true, hint = "Warm up"))
+        repeat(5) { r ->
+            add(Step("Fast walk", 180, hint = "As fast as you can without running"))
+            if (r < 4) add(Step("Easy walk", 180, rest = true, hint = "Catch your breath"))
+        }
+        add(Step("Easy walk", 300, rest = true, hint = "Cool down"))
+    }
+    private val briskWalk = listOf(Step("Easy walk", 300, rest = true, hint = "Warm up"), Step("Brisk walk", 1200, hint = "You can talk, but not sing"), Step("Easy walk", 300, rest = true, hint = "Cool down"))
+
     val all = listOf(
+        Routine("walk-brisk", "Brisk half hour", "Walk", "Easy", WALK, briskWalk),
+        Routine("walk-fast", "Fast and easy walk", "Walk", "Medium", WALK, fastWalk),
         Routine("morning", "Morning stretch", "Stretch", "Easy", 59, flow(40, "Neck circles" to "Slowly, both ways", "Shoulder rolls" to "Forwards, then backwards", "Side bends" to "One arm over your head", "Forward fold" to "Soft knees, let your head hang", "Cat and cow" to "On hands and knees, round and arch", "Hip circles" to "Hands on your hips", "Calf stretch" to "Hands on the wall, heel down", "Deep breaths" to "In through the nose, out through the mouth")),
         Routine("desk", "Desk break", "Stretch", "Easy", 59, flow(30, "Stand up and reach" to "As tall as you can", "Neck stretch left" to "Ear to the shoulder", "Neck stretch right" to "Ear to the shoulder", "Chest opener" to "Hands behind your back", "Wrist stretch" to "Pull the fingers gently back", "Seated twist" to "Both sides", "Chair squats" to "Touch the seat, stand up", "March on the spot" to "Lift your knees")),
         Routine("evening", "Evening wind-down", "Stretch", "Easy", 59, flow(60, "Child's pose" to "Hips to your heels, arms forward", "Seated forward fold" to "Reach for your feet", "Butterfly" to "Soles together, knees out", "Figure four left" to "Ankle on the other knee", "Figure four right" to "Ankle on the other knee", "Lying twist left" to "Shoulders stay down", "Lying twist right" to "Shoulders stay down", "Legs up the wall" to "Breathe out longer than in")),

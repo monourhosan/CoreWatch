@@ -72,6 +72,17 @@ internal class ReadingDb(context: Context) :
         }
     }
 
+    fun delete(ids: Collection<String>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.compileStatement("DELETE FROM reading WHERE id = ?").use { s -> ids.forEach { s.bindString(1, it); s.executeUpdateDelete() } }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     private fun read(where: String, args: Array<String>?): List<Reading> =
         readableDatabase.rawQuery("SELECT id,type,time,value,value2,end_time,synced,segments,workout FROM reading $where ORDER BY time", args).use { c ->
             val out = ArrayList<Reading>(c.count)
@@ -114,6 +125,6 @@ internal class ReadingDb(context: Context) :
         private const val VERSION = 1
 
         /** Types with many samples a day. */
-        val DENSE = listOf(ReadingType.HEART_RATE, ReadingType.SPO2, ReadingType.BLOOD_PRESSURE, ReadingType.STEPS)
+        val DENSE = listOf(ReadingType.HEART_RATE, ReadingType.SPO2, ReadingType.BLOOD_PRESSURE, ReadingType.STEPS, ReadingType.CADENCE)
     }
 }

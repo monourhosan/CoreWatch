@@ -162,6 +162,24 @@ private fun ReportBody(r: SleepReport, profile: Profile, goalMin: Int, onEdit: (
         if (r.spo2Min != null) StatRow("Oxygen average" to "${r.spo2Avg}%", "Oxygen low" to "${r.spo2Min}%")
     }
 
+    // 2b. The heart through the night.
+    if (r.nightPulse.size >= 6) {
+        val times = rememberTimes()
+        val mid = (r.start + r.end) / 2
+        Box2 {
+            Heading("Your heart through the night")
+            TimeChart(
+                r.nightPulse, HeartRed, r.start, r.end, "Touch the chart to read a value.", { "${times.clock(it.first)}: ${it.second.toInt()} bpm" },
+                listOf(r.start to times.clock(r.start), mid to times.clock(mid), r.end to times.clock(r.end)), height = 150.dp,
+            )
+            r.shape?.let { s ->
+                StatRow("First 3 hours" to "%.0f bpm".format(s.first), "Rest of the night" to "%.0f bpm".format(s.later))
+                Body("${s.lowWord} it was lowest. ${r.shapeText.orEmpty()}")
+                Body("The watch measures every 10 minutes, so the lowest point is only known to about half an hour.", dim = true)
+            }
+        }
+    }
+
     // 3. Stages.
     if (r.hasStages) {
         Box2 {

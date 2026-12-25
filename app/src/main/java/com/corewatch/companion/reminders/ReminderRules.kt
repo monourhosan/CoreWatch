@@ -2,6 +2,7 @@ package com.corewatch.companion.reminders
 
 import com.corewatch.companion.data.Reading
 import com.corewatch.companion.data.ReadingType
+import com.corewatch.companion.insights.SignLevel
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -39,6 +40,36 @@ object ReminderRules {
         percent <= BATTERY_LOW && !warned -> true to true
         else -> false to warned
     }
+
+    // ---- will the watch last the night? ----
+
+    /** The highest level since the last charge, and when that was. */
+    data class BatteryMark(val percent: Int, val at: Long)
+
+    fun mark(old: BatteryMark?, percent: Int, charging: Boolean, now: Long): BatteryMark = if (old == null || charging || percent > old.percent) BatteryMark(percent, now) else old
+
+    /** What the watch uses in an hour, in percent. Until half a day has shown it, a careful guess. */
+    fun drain(mark: BatteryMark?, percent: Int, now: Long): Double {
+        val hours = if (mark == null) 0.0 else (now - mark.at) / 3_600_000.0
+        return if (mark == null || hours < 12 || mark.percent - percent < 3) 1.0 else (mark.percent - percent) / hours
+    }
+
+    /**
+     * Whether to say in the evening that the watch should be charged now, because it would run empty before an hour after
+     * getting up. Only from five hours before bedtime until an hour after it.
+     */
+    fun chargeNow(percent: Int, drain: Double, now: ZonedDateTime, wakeMinute: Int, goalMin: Int): Boolean {
+        val minute = now.hour * 60 + now.minute
+        val toBed = Math.floorMod(sleepBy(wakeMinute, goalMin) - minute + 60, 1440) - 60
+        val hours = Math.floorMod(wakeMinute - minute, 1440) / 60.0 + 1
+        return toBed in -60..5 * 60 && percent - drain * hours < 5
+    }
+
+    // ---- body signs in the morning notice ----
+
+    /** Major signs are told unless that is switched off, minor ones only on request, and nothing to somebody who already rests. */
+    fun tellSigns(level: SignLevel?, resting: Boolean, major: Boolean, minor: Boolean): Boolean =
+        !resting && (level == SignLevel.MAJOR && major || level == SignLevel.MINOR && major && minor)
 
     /**
      * The night to tell the user about, or null: the newest real night, not shown before, that ended at least half an

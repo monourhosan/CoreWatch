@@ -84,6 +84,7 @@ internal fun dayLog(logs: Logs, day: LocalDate, zone: ZoneId): List<Pair<String,
     logs.on(LogKind.WATER, day, zone).takeIf { it.isNotEmpty() }?.let { add("Water" to "%.2f l".format(it.sumOf { e -> e.value } / 1000)) }
     logs.on(LogKind.FOOD, day, zone).takeIf { it.isNotEmpty() }?.let { add("Eaten" to "%,.0f kcal".format(it.sumOf { e -> e.value })) }
     logs.on(LogKind.WEIGHT, day, zone).lastOrNull()?.let { add("Weight" to "%.1f kg".format(it.value)) }
+    logs.on(LogKind.FAST, day, zone).forEach { add("Fasted" to "%d:%02d hours".format(it.value.toInt() / 60, it.value.toInt() % 60)) }
     logs.on(LogKind.MOOD, day, zone).lastOrNull()?.let { add("Mood" to MOODS[(it.value.toInt() - 1).coerceIn(0, 4)]) }
     logs.on(LogKind.HABIT, day, zone).filter { it.value > 0 }.takeIf { it.isNotEmpty() }?.let { add("Habits" to it.joinToString { e -> e.text.lowercase() }) }
     logs.on(LogKind.MEDICINE, day, zone).takeIf { it.isNotEmpty() }?.let { add("Medicines taken" to "${it.size}") }
@@ -142,58 +143,6 @@ internal fun WaterPage(vm: AppViewModel) {
     if (asking) NumberDialog("How much did you drink?", "Millilitres", "", 10.0..3000.0, whole = true, onDismiss = { asking = false }) { add(it.toInt()); asking = false }
 }
 
-// ---------------------------------------------------------------- weight
-
-@Composable
-internal fun WeightPage(vm: AppViewModel) {
-    val logs = logsOf(vm)
-    val g by vm.goals.collectAsStateWithLifecycle()
-    val goal by vm.weightGoal.collectAsStateWithLifecycle()
-    val list = logs.of(LogKind.WEIGHT)
-    val last = list.lastOrNull()
-    val times = rememberTimes()
-    val now = rememberNow()
-    var adding by remember { mutableStateOf(false) }
-    var goalAsk by remember { mutableStateOf(false) }
-    val kg = last?.value ?: g.body.weightKg.toDouble().takeIf { it > 0 }
-    SectionCard {
-        Text(last?.let { "Latest · ${times.at(it.time, now)}" } ?: "Your weight", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        BigValue(kg?.let { "%.1f".format(it) } ?: "--", "kg", MaterialTheme.colorScheme.onSurface)
-        g.body.bmi?.let { SummaryRow("BMI", "%.1f (healthy: 18.5 to 25)".format(it)) }
-        last?.value2?.let { SummaryRow("Body fat", "%.1f%%".format(it)) }
-        list.lastOrNull { last != null && it.time < last.time - 25 * DAY }?.let { SummaryRow("Since ${times.day(it.time)}", "%+.1f kg".format(last!!.value - it.value)) }
-        if (goal > 0 && kg != null) SummaryRow("Goal", "%.1f kg, ${if (kotlin.math.abs(kg - goal) < 0.05) "reached" else "%.1f to go".format(kotlin.math.abs(kg - goal))}".format(goal))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { adding = true }) { Text("Add") }
-            OutlinedButton(onClick = { goalAsk = true }) { Text(if (goal > 0) "Change goal" else "Set a goal") }
-        }
-    }
-    if (list.size >= 2) SectionCard {
-        Title("Over time")
-        val from = list.first().time
-        val to = list.last().time
-        val points = remember(list) { list.map { it.time to it.value } }
-        TimeChart(points, BodyPurple, from, to, "Touch the chart to read a value.", { "${times.day(it.first)}: %.1f kg".format(it.second) }, listOf(from to times.day(from), to to times.day(to)), y = { "%.1f".format(it) }, gap = Long.MAX_VALUE, dots = list.size < 40, line = goal.toDouble().takeIf { it > 0 })
-    }
-    if (list.isNotEmpty()) SectionCard {
-        Title("Entries")
-        list.asReversed().take(20).forEach { e -> EntryRow(times.full(e.time), e.value2?.let { "%.1f%% body fat".format(it) } ?: "", "%.1f kg".format(e.value)) { vm.logs.remove(e.id) } }
-    }
-    Dim("The watch can't measure body fat. Enter it if your scale shows it. Weigh yourself at the same time of day, best in the morning.")
-    if (goalAsk) NumberDialog("Goal weight", "Kilograms", if (goal > 0) "%.1f".format(goal) else "", 20.0..400.0, onDismiss = { goalAsk = false }) { vm.setWeightGoal(it.toFloat()); goalAsk = false }
-    if (adding) {
-        var w by remember { mutableStateOf(kg?.let { "%.1f".format(it) } ?: "") }
-        var fat by remember { mutableStateOf("") }
-        val v = w.number()?.takeIf { it in 20.0..400.0 }
-        AlertDialog(
-            onDismissRequest = { adding = false }, title = { Text("Weight") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { NumberField(w, { w = it }, "Kilograms"); NumberField(fat, { fat = it }, "Body fat in %, if you know it") } },
-            confirmButton = { TextButton(enabled = v != null, onClick = { vm.logWeight(v!!, fat.number()?.takeIf { it in 2.0..75.0 }); adding = false }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } },
-        )
-    }
-}
-
 // ---------------------------------------------------------------- food
 
 private fun LogEntry.macros(): List<Int> = extra?.split(';')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 3 } ?: listOf(0, 0, 0)
@@ -227,13 +176,18 @@ internal fun FoodPage(vm: AppViewModel, x: Insights?) {
             items.forEach { e -> val m = e.macros(); EntryRow(e.text, "P ${m[0]} · C ${m[1]} · F ${m[2]} g", "%.0f".format(e.value)) { vm.logs.remove(e.id) } }
         }
     }
-    val rest = g.body.restKcal
-    if (rest != null && x != null) SectionCard {
-        Title("Energy in and out today")
-        SummaryRow("Eaten", "%,d kcal".format(eaten))
-        SummaryRow("Your body at rest, whole day", "%,d kcal".format(rest))
-        SummaryRow("Active, from the watch", "%,d kcal".format(x.today.kcal))
-        Dim("To lose weight slowly, eat 300 to 500 kcal less than the last two together. Less than 1,200 to 1,500 a day should be discussed with a doctor.")
+    x?.burn?.let { b ->
+        SectionCard {
+            Title("Energy in and out today")
+            SummaryRow("Eaten", "%,d kcal".format(eaten))
+            SummaryRow("Burned so far", "%,d kcal".format(b.soFar))
+            SummaryRow("Burned by midnight, about", "%,d kcal".format(b.expected))
+            // Advice on losing weight is no help to somebody who has none to lose.
+            val bmi = g.body.bmi ?: 25.0
+            if (bmi < 18.5) Dim("Your weight is below the healthy range. Eat at least as much as you burn, and ask a doctor about it.")
+            else if (bmi < 21) Dim("Your weight is in the lower part of the healthy range. To keep it, eat about as much as you burn.")
+            else Dim("To lose weight slowly, eat 300 to 500 kcal less than you burn. Less than 1,200 to 1,500 a day should be discussed with a doctor.")
+        }
     }
     GoalCard("Daily calorie goal", "%,d".format(goal), "kcal", { vm.setKcalGoal(goal - 100) }, { vm.setKcalGoal(goal + 100) }, null)
     WeekLog("Eaten by day", FoodGreen, logs, day, goal.toDouble(), { "%,.0f kcal".format(it) }) { d -> logs.on(LogKind.FOOD, d).sumOf { it.value } }
@@ -354,10 +308,11 @@ internal fun JournalPage(vm: AppViewModel, x: Insights?) {
         val known = effects.filter { it.known }
         if (known.isEmpty()) Text("After ${Journal.MIN_DAYS} nights with and ${Journal.MIN_DAYS} without a habit, you see here how your sleep score differs.")
         known.forEach { e ->
-            val d = e.sleepDiff!!
-            EntryRow(e.habit, "${e.yes} times yes, ${e.no} times no" + (e.readinessDiff?.let { " · readiness %+d".format(it) } ?: ""), "%+d".format(d), null)
+            val nights = "${e.yes} nights after a yes, ${e.no} after a no"
+            if (e.clear) EntryRow(e.habit, nights + (e.readinessDiff?.let { " · readiness %+d".format(it) } ?: ""), "%+d".format(e.sleepDiff!!), null)
+            else EntryRow(e.habit, nights, "no clear difference", null)
         }
-        if (known.isNotEmpty()) Dim("Points of the sleep score on average. A few nights can also differ by chance.")
+        if (known.isNotEmpty()) Dim("Points of the sleep score on average. A number only shows when it is unlikely to be chance, also counting that several habits are compared at once. It still doesn't prove that the habit is the cause.")
         effects.filter { !it.known }.take(4).forEach { Dim("${it.habit}: ${it.yes} yes, ${it.no} no so far") }
     }
     if (editing) {

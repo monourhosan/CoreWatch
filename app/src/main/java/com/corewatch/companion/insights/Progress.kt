@@ -53,21 +53,32 @@ object Progress {
         return "%d:%02d /km".format(s / 60, s % 60)
     }
 
-    /** Days in a row for which [ok] holds. Today only counts once it is reached, and doesn't break a streak before that. */
+    /**
+     * Days in a row for which [ok] holds. Today only counts once it is reached, and doesn't break a streak before that. Days
+     * marked as ill neither count nor break it.
+     */
     fun streak(name: String, days: List<DayFacts>, today: LocalDate, ok: (DayFacts) -> Boolean): Streak {
         val good = days.filter(ok).map { it.date }.toSet()
+        val ill = days.filter { it.ill }.map { it.date }.toSet() - good
         var now = 0
         var d = if (today in good) today else today.minusDays(1)
-        while (d in good) { now++; d = d.minusDays(1) }
+        while (d in good || d in ill) { if (d in good) now++; d = d.minusDays(1) }
         var best = 0
         var run = 0
         var last: LocalDate? = null
         good.sorted().forEach { g ->
-            run = if (last != null && last!!.plusDays(1) == g) run + 1 else 1
+            run = if (last?.let { follows(it, g, ill) } == true) run + 1 else 1
             last = g
             best = maxOf(best, run)
         }
         return Streak(name, now, best)
+    }
+
+    /** Whether [next] is the day after [last], not counting days marked as ill in between. */
+    private fun follows(last: LocalDate, next: LocalDate, ill: Set<LocalDate>): Boolean {
+        var d = last.plusDays(1)
+        while (d < next && d in ill) d = d.plusDays(1)
+        return d == next
     }
 
     fun badges(days: List<DayFacts>, logs: Logs, stepGoal: Int, sleepGoalMin: Int, waterGoal: Int, today: LocalDate, zone: ZoneId): List<Badge> {
@@ -90,13 +101,14 @@ object Progress {
             add("km-$km", name, "$km km in total", total, km.toDouble(), "%.1f km".format(total), on)
         }
 
+        val ill = days.filter { it.ill }.map { it.date }.toSet()
         fun runs(id: String, name: String, text: String, n: Int, ok: (DayFacts) -> Boolean) {
             var run = 0
             var last: LocalDate? = null
             var best = 0
             var on: LocalDate? = null
             days.filter(ok).forEach { d ->
-                run = if (last != null && last!!.plusDays(1) == d.date) run + 1 else 1
+                run = if (last?.let { follows(it, d.date, ill) } == true) run + 1 else 1
                 last = d.date
                 best = maxOf(best, run)
                 if (run >= n && on == null) on = d.date
@@ -156,14 +168,17 @@ object Progress {
     private fun left(days: Int) = when (days) { 0 -> "last day"; 1 -> "1 day left"; else -> "$days days left" }
 }
 
-/** What a habit seems to do to the night after it. */
-class HabitEffect(val habit: String, val sleepDiff: Int?, val readinessDiff: Int?, val yes: Int, val no: Int) {
+/** What a habit seems to do to the night after it. [clear] is false as long as the difference may well be chance. */
+class HabitEffect(val habit: String, val sleepDiff: Int?, val readinessDiff: Int?, val yes: Int, val no: Int, val clear: Boolean = false) {
     val known get() = sleepDiff != null
 }
 
 object Journal {
-    /** Days with and without the habit needed before a comparison says anything. */
-    const val MIN_DAYS = 4
+    /**
+     * Nights after a yes and after a no needed before a comparison is shown. With four of each, 4 to 5 of 40 comparisons
+     * looked real by pure chance (`tools/research/alerts_sim.py`).
+     */
+    const val MIN_DAYS = 10
 
     val DEFAULT_HABITS = listOf(
         "Caffeine after 2 pm", "Alcohol", "Late meal", "Screen in bed", "Read before bed", "Meditated", "Stressful day", "Felt ill", "Slept somewhere else",
@@ -172,13 +187,22 @@ object Journal {
     /** Compares the night after days with the habit with the night after days without it. Days that weren't filled in don't count. */
     fun effects(logs: Logs, days: List<DayFacts>, zone: ZoneId): List<HabitEffect> {
         val byDate = days.associateBy { it.date }
-        return logs.of(LogKind.HABIT).groupBy { it.text }.map { (habit, entries) ->
-            val (yes, no) = entries.partition { it.value > 0 }
-            fun mean(l: List<com.corewatch.companion.data.LogEntry>, pick: (DayFacts) -> Int?): Double? =
-                l.mapNotNull { e -> byDate[e.time.toDay(zone).plusDays(1)]?.let(pick) }.takeIf { it.size >= MIN_DAYS }?.average()
-            fun diff(pick: (DayFacts) -> Int?): Int? { val a = mean(yes, pick); val b = mean(no, pick); return if (a == null || b == null) null else (a - b).roundToInt() }
-            HabitEffect(habit, diff { it.sleepScore }, diff { it.readiness }, yes.size, no.size)
-        }.sortedWith(compareByDescending<HabitEffect> { it.known }.thenBy { it.sleepDiff ?: 0 })
+        /** The values after a yes and after a no. */
+        class Sides(val yes: List<Double>, val no: List<Double>) {
+            val enough = yes.size >= MIN_DAYS && no.size >= MIN_DAYS
+            val diff = if (enough) (yes.average() - no.average()).roundToInt() else null
+            val chance = if (enough) Stats.chance(yes, no) else null
+        }
+        val all = logs.of(LogKind.HABIT).groupBy { it.text }.map { (habit, entries) ->
+            val nights = entries.mapNotNull { e -> byDate[e.time.toDay(zone).plusDays(1)]?.takeIf { !it.ill }?.let { (e.value > 0) to it } }
+            fun sides(pick: (DayFacts) -> Int?) = Sides(nights.mapNotNull { (y, d) -> if (y) pick(d)?.toDouble() else null }, nights.mapNotNull { (y, d) -> if (!y) pick(d)?.toDouble() else null })
+            Triple(habit, sides { it.sleepScore }, sides { it.readiness })
+        }
+        // All comparisons on the page count, or with enough habits one would always look like a cause.
+        val real = Stats.believable(all.map { it.second.chance } + all.map { it.third.chance })
+        return all.mapIndexed { i, (habit, sleep, ready) ->
+            HabitEffect(habit, sleep.diff, ready.diff, sleep.yes.size, sleep.no.size, clear = real[i])
+        }.sortedWith(compareByDescending<HabitEffect> { it.clear }.thenByDescending { it.known }.thenBy { it.sleepDiff ?: 0 })
     }
 }
 

@@ -21,9 +21,16 @@ data class NudgeSettings(
     val alarmMinute: Int = 7 * 60,
     /** Bit 0 = Monday … bit 6 = Sunday. */
     val alarmDays: Int = 0b1111111,
+    /** Step on the scale. Once a week is enough to see where the weight is going. */
+    val weigh: Boolean = false,
+    val weighMinute: Int = 7 * 60 + 30,
+    val weighDays: Int = 0b0000001,
+    /** Start the daily fast. */
+    val fast: Boolean = false,
+    val fastMinute: Int = 20 * 60,
 )
 
-enum class NudgeKind { ALARM, MEDICINE, WATER, WEEK }
+enum class NudgeKind { ALARM, MEDICINE, WATER, WEEK, WEIGH, FAST }
 
 /** Something that happens at [minute] of the day, on the days in [days] (bit 0 = Monday). */
 data class ClockEvent(val kind: NudgeKind, val minute: Int, val id: String? = null, val days: Int = 0b1111111)
@@ -39,6 +46,8 @@ object NudgeRules {
         medicines.filter { it.on }.forEach { m -> m.times.forEach { add(ClockEvent(NudgeKind.MEDICINE, it, m.id)) } }
         if (s.water) (DAY_FROM * 60..DAY_UNTIL * 60 step s.waterEveryMin.coerceIn(30, 360)).forEach { add(ClockEvent(NudgeKind.WATER, it)) }
         if (s.week) add(ClockEvent(NudgeKind.WEEK, DAY_FROM * 60, days = 1 shl (DayOfWeek.MONDAY.value - 1)))
+        if (s.weigh && s.weighDays != 0) add(ClockEvent(NudgeKind.WEIGH, s.weighMinute, days = s.weighDays))
+        if (s.fast) add(ClockEvent(NudgeKind.FAST, s.fastMinute))
     }
 
     private fun ClockEvent.on(d: LocalDate) = days and (1 shl (d.dayOfWeek.value - 1)) != 0
@@ -60,9 +69,9 @@ object NudgeRules {
     fun dueAt(events: List<ClockEvent>, at: ZonedDateTime): List<ClockEvent> =
         events.filter { it.on(at.toLocalDate()) && it.minute == at.hour * 60 + at.minute }
 
-    /** Fitbit's rule: 250 steps in every hour of the day. Asked near the end of the hour, once per hour. */
-    fun moveDue(now: ZonedDateTime, stepsThisHour: Int, worn: Boolean?, workout: Boolean, lastShown: String?): Boolean =
-        now.hour in DAY_FROM until DAY_UNTIL && now.minute >= 45 && stepsThisHour < MOVE_STEPS && worn == true && !workout && lastShown != hourKey(now)
+    /** Fitbit's rule: 250 steps in every hour of the day. Asked near the end of the hour, once per hour, and not in rest mode. */
+    fun moveDue(now: ZonedDateTime, stepsThisHour: Int, worn: Boolean?, workout: Boolean, lastShown: String?, resting: Boolean = false): Boolean =
+        !resting && now.hour in DAY_FROM until DAY_UNTIL && now.minute >= 45 && stepsThisHour < MOVE_STEPS && worn == true && !workout && lastShown != hourKey(now)
 
     fun hourKey(t: ZonedDateTime) = "${t.toLocalDate()}T${t.hour}"
 

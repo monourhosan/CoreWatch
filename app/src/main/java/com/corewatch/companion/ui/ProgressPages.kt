@@ -55,10 +55,10 @@ import kotlin.math.roundToInt
 // Looking back: trends, calendar, records, badges, challenges, the report, and the coach's answers.
 
 @Composable
-internal fun TrendsPage(vm: AppViewModel, x: Insights) {
+internal fun TrendsPage(vm: AppViewModel, x: Insights, start: String = "") {
     val logs by vm.logs.data.collectAsStateWithLifecycle()
     val all = remember(x, logs) { Metric.entries.associateWith { it.series(x, logs) }.filterValues { it.isNotEmpty() } }
-    var pick by rememberSaveable { mutableStateOf(Metric.STEPS) }
+    var pick by rememberSaveable { mutableStateOf(Metric.entries.firstOrNull { it.name == start } ?: Metric.STEPS) }
     var length by rememberSaveable { mutableIntStateOf(30) }
     if (all.isEmpty()) { Text("Nothing to show yet. Trends start with the first full day."); return }
     val m = pick.takeIf { it in all } ?: all.keys.first()
@@ -99,10 +99,10 @@ internal fun TrendsPage(vm: AppViewModel, x: Insights) {
 }
 
 private fun Metric.tint() = when (this) {
-    Metric.STEPS, Metric.DISTANCE, Metric.ACTIVE, Metric.CALORIES, Metric.EFFORT -> ActivityOrange
+    Metric.STEPS, Metric.DISTANCE, Metric.ACTIVE, Metric.CALORIES, Metric.EFFORT, Metric.WALKING, Metric.BURN -> ActivityOrange
     Metric.WEIGHT, Metric.STRESS -> BodyPurple
-    Metric.SLEEP, Metric.SLEEP_SCORE, Metric.MOOD -> SleepPurple
-    Metric.HEART, Metric.RESTING, Metric.PRESSURE -> HeartRed
+    Metric.SLEEP, Metric.SLEEP_SCORE, Metric.REGULAR, Metric.MOOD -> SleepPurple
+    Metric.HEART, Metric.RESTING, Metric.NIGHT, Metric.WALK_HR, Metric.PRESSURE -> HeartRed
     Metric.EATEN -> FoodGreen
     else -> OxygenBlue
 }
@@ -182,11 +182,12 @@ internal fun BadgesPage(x: Insights) {
 
 @Composable
 internal fun ChallengesPage(x: Insights) {
+    if (x.restMode.on) SectionCard { Text("Rest mode is on, so nothing here is asked of you. Get well first.") }
     x.challenges.forEach { c ->
         SectionCard {
             Row {
                 Text(c.name, Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text(if (c.done) "✓ Done" else c.left, color = if (c.done) ink(GoodGreen) else MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (c.done) "✓ Done" else if (x.restMode.on) "Paused" else c.left, color = if (c.done) ink(GoodGreen) else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             BarRow("%,.0f of %,.0f %s".format(c.have, c.goal, c.unit), "${(c.progress * 100).toInt()}%", c.progress.toFloat(), if (c.done) GoodGreen else BadgeGold, c.text)
         }
@@ -243,8 +244,9 @@ internal fun ReportPage(vm: AppViewModel, x: Insights) {
 
 @Composable
 internal fun CoachPage(x: Insights) {
-    var open by rememberSaveable { mutableIntStateOf(0) }
-    Coach.QUESTIONS.forEachIndexed { i, q ->
+    var open by rememberSaveable { mutableIntStateOf(Coach.ORDER.first()) }
+    Coach.ORDER.forEach { i ->
+        val q = Coach.QUESTIONS[i]
         SectionCard {
             Column(Modifier.fillMaxWidth().clickable { open = if (open == i) -1 else i }.padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(q, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)

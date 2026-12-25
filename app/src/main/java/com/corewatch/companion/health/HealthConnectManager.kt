@@ -9,6 +9,7 @@ import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.BloodPressureRecord
+import androidx.health.connect.client.records.BodyFatRecord
 import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
@@ -17,10 +18,12 @@ import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.records.WeightRecord
 import androidx.health.connect.client.records.metadata.Device
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.units.Energy
 import androidx.health.connect.client.units.Length
+import androidx.health.connect.client.units.Mass
 import androidx.health.connect.client.units.Percentage
 import androidx.health.connect.client.units.Pressure
 import com.corewatch.companion.data.Reading
@@ -55,6 +58,8 @@ class HealthConnectManager(private val context: Context) {
         HealthPermission.getWritePermission(DistanceRecord::class),
         HealthPermission.getWritePermission(RestingHeartRateRecord::class),
         HealthPermission.getWritePermission(ExerciseSessionRecord::class),
+        HealthPermission.getWritePermission(WeightRecord::class),
+        HealthPermission.getWritePermission(BodyFatRecord::class),
     )
 
     fun permissionContract(): ActivityResultContract<Set<String>, Set<String>> =
@@ -80,7 +85,7 @@ class HealthConnectManager(private val context: Context) {
         client.deleteRecords(StepsRecord::class, androidx.health.connect.client.time.TimeRangeFilter.between(from, to))
     }
 
-    /** Deletes heart-rate records this app wrote in the given range (used once, to move to one record per hour). */
+    /** Deletes heart-rate records this app wrote in the given range (for one-time corrections). */
     suspend fun deleteOwnHeartRate(from: Instant, to: Instant) {
         client.deleteRecords(HeartRateRecord::class, androidx.health.connect.client.time.TimeRangeFilter.between(from, to))
     }
@@ -124,7 +129,7 @@ class HealthConnectManager(private val context: Context) {
             val t = Instant.ofEpochMilli(r.time)
             val end = Instant.ofEpochMilli(r.endTime?.takeIf { it > r.time } ?: (r.time + 60_000))
             val record: Record? = when (r.type) {
-                ReadingType.HEART_RATE -> null
+                ReadingType.HEART_RATE, ReadingType.CADENCE -> null
                 ReadingType.STEPS -> StepsRecord(
                     startTime = t, startZoneOffset = offset(t), endTime = end, endZoneOffset = offset(end),
                     count = r.value.toLong().coerceAtLeast(1), metadata = meta(r.id, r.endTime ?: r.time),
@@ -181,6 +186,32 @@ class HealthConnectManager(private val context: Context) {
         return written
     }
 
+    /** One weight; [fat] in % only when it was measured or typed in. */
+    class Weight(val id: String, val time: Long, val kg: Double, val fat: Double?, val fromScale: Boolean)
+
+    /** Writes [fresh] weights and removes those with the ids in [gone]. False when the user hasn't allowed weights. */
+    suspend fun syncWeights(fresh: List<Weight>, gone: List<String>): Boolean {
+        val granted = grantedPermissions()
+        if (HealthPermission.getWritePermission(WeightRecord::class) !in granted) return false
+        val fatToo = HealthPermission.getWritePermission(BodyFatRecord::class) in granted
+        val now = System.currentTimeMillis()
+        fun meta(w: Weight, id: String) =
+            if (w.fromScale) Metadata.autoRecorded(clientRecordId = id, clientRecordVersion = now, device = SCALE) else Metadata.manualEntry(clientRecordId = id, clientRecordVersion = now)
+        val records = fresh.flatMap { w ->
+            val t = Instant.ofEpochMilli(w.time)
+            listOfNotNull(
+                WeightRecord(time = t, zoneOffset = offset(t), weight = Mass.kilograms(w.kg.coerceIn(1.0, 600.0)), metadata = meta(w, w.id)),
+                w.fat?.takeIf { fatToo }?.let { BodyFatRecord(time = t, zoneOffset = offset(t), percentage = Percentage(it.coerceIn(0.0, 100.0)), metadata = meta(w, w.id + FAT)) },
+            )
+        }
+        records.chunked(200).forEach { client.insertRecords(it) }
+        gone.chunked(200).forEach { ids ->
+            client.deleteRecords(WeightRecord::class, emptyList(), ids)
+            if (fatToo) client.deleteRecords(BodyFatRecord::class, emptyList(), ids.map { it + FAT })
+        }
+        return true
+    }
+
     private fun writePermissionFor(type: ReadingType): String = when (type) {
         ReadingType.HEART_RATE -> HealthPermission.getWritePermission(HeartRateRecord::class)
         ReadingType.STEPS -> HealthPermission.getWritePermission(StepsRecord::class)
@@ -191,6 +222,7 @@ class HealthConnectManager(private val context: Context) {
         ReadingType.DISTANCE -> HealthPermission.getWritePermission(DistanceRecord::class)
         ReadingType.RESTING_HEART_RATE -> HealthPermission.getWritePermission(RestingHeartRateRecord::class)
         ReadingType.EXERCISE -> HealthPermission.getWritePermission(ExerciseSessionRecord::class)
+        ReadingType.CADENCE -> ""
     }
 
     /** The watch's sport code (data/Sports.kt) as a Health Connect exercise type; anything unmapped is "other workout". */
@@ -242,6 +274,8 @@ class HealthConnectManager(private val context: Context) {
     companion object {
         const val PROVIDER = "com.google.android.apps.healthdata"
         private const val HOUR = 3_600_000L
+        private const val FAT = "-fat"
         val WATCH = Device(manufacturer = "XINJI", model = "CORE C1", type = Device.TYPE_WATCH)
+        val SCALE = Device(type = Device.TYPE_SCALE)
     }
 }

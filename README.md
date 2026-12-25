@@ -7,18 +7,65 @@ health data, writes it to **Health Connect** (the store Google's health apps rea
 **watch face editor** that can install faces on the watch.
 
 This file is the hand-over document: it records everything learned so far, so work can continue in a
-new chat. Start a new chat with: *"Read README.md in D:\All App\watch and continue"*.
+new chat. Start a new chat with: *"Read README.md and continue"*.
 
 - Watch: XINJI-C1 / CORE C1 · firmware V0.05 4150 · UI 4150-01
 - The maker's app: OnWear Pro (`com.linwear.top`) 1.5.1.35. Its protocol was decoded from its own
   code, pulled from the user's phone (see "Reverse-engineering material").
-- Package: `com.corewatch.companion` · project folder `D:\All App\watch`
+- Package: `com.corewatch.companion`
 - GitHub (public): https://github.com/monourhosan/CoreWatch, branch `main`. Build output, APKs and
-  `local.properties` are left out by `.gitignore`.
+  `local.properties` are left out by `.gitignore`. **Because it is public:** no addresses, serial numbers, pairing keys, real readings, habits, names or personal folders in code, tests, texts or commit messages.
 
 ---
 
 ## Status (25 Dec 2026)
+
+**25 Dec: the big health plan.** `docs/HEALTH_PLAN.md`: what the watch can tell when it is worn day and night, what Apple, Google, Oura, WHOOP, Garmin, Samsung and
+others do, what the research says, and what to build in which order (phases 0 to 6, with formulas, files and limits). The tests with made-up data behind it: `tools/research/`.
+
+**25 Dec: the bathroom scale, body values, tape measure and fasting (version 1.8).** Reads Bluetooth scales made for the app "OKOK International" and brings that app's features here.
+- **The scale needs no connection:** it broadcasts every weighing, and `scale/` only listens (see "Bathroom scale"). OKOK can stay installed. With a page open the app listens closely; otherwise, if the user wants, with a low-power scan for that one address.
+- **Weight** (page `weight` and the pages behind it): live weight, level band, change, trend of weight, BMI, fat, muscle and water, calendar and list by time of day, two weights side by side, notes, CSV. The latest weight is also the one all calorie calculations use.
+- **Whose weight:** others on the scale have their own page. The app decides by the last weights and asks when it isn't clear (`Whose`). Stepping off and on again within 3 minutes corrects a weight instead of adding one.
+- **Body values are estimates** from published equations (`scale/BodyReport.kt`), best source first: typed in, the scale's resistance (Sun 2003), a tape measure (US Navy), weight and height (Deurenberg 1991). Each shows its usual error.
+  So the numbers differ from OKOK's, whose equations are its maker's secret. The body type (weight against fat) only shows when fat isn't worked out from the weight itself.
+- **The tested scale doesn't measure resistance:** it sends exactly 600.0 ohm every time. `Resistance.madeUp` notices this, leaves the value out and says so on the page.
+- **Body measurements** (14 places, page `measures`): waist against height takes the place of OKOK's "visceral fat". **Fasting** (page `fasting`): 12 to 24 hours, clock, stages, history, reminders.
+- **Health Connect** also gets weight, and body fat when it was typed in or measured. The user has to allow these two once (Health > Health Connect).
+- **Left out:** account, ads, AI texts, food scale, other units than kg, "body age" and "visceral fat level" (no scale can measure them), photos of the body.
+- **Checked:** 167 unit tests; a real weighing with the page open; real messages played back; the background, "whose weight", family, tape, fasting and CSV on the phone, in light and dark. **Not tested:** a real weighing with the app closed, writing to Health Connect.
+
+**25 Dec: walking first, and calories hour by hour (version 1.7).** Walking outdoors is the sport this app puts first, and it shows how fast calories are burned through the day.
+- **Walking** (`insights/Walks.kt`, page `walking`): recorded walks, and walks of 10 minutes or more found in the steps. Minutes, distance, brisk minutes (100 steps a minute), the last 7 days against the 7 before, and the next step:
+  first more brisk minutes, then more days, then speed.
+- **Heart rate at the same pace:** only minutes at the usual steps a minute count (within 8, after the first 10 minutes), so a fast walk doesn't look like a weak heart. 6 beats or more away from usual is a headline.
+  A trend needs four walks from the last two weeks and four from one to three months ago.
+- **Calories burned** (`insights/Burn.kt`, page `burn`): for every minute what the body needs at rest (awake 1.4 times as much) plus walking, from weight, steps a minute and step length; other sport from the heart rate. Shows kcal for each hour
+  against the usual hour, so far, in the last hour, and expected by midnight. An estimate: 10 to 20 % off is normal.
+- The watch's own "active calories" are not used for this: it counts a recorded walk about twice as high as the same steps without a recording. They are still shown, with that name.
+- **Corrected, important:** up to 1.6 the app read the wrong byte of 0x0184 and stored **steps a minute as heart rate** for every minute of a workout (see "Exercise detail"). Version 1.7 removes these values once, fetches 30 days of workouts
+  again and repairs the same hours in Health Connect. Workouts older than the watch remembers lose their minute values. Effort, zones and training load of days with workouts change a little.
+- **False start:** in most workouts the first minute has a heart rate far above the second. A first value 20 or more above the next one is left out, so the highest rate can be lower than the watch's own.
+- **Front page:** walking and calories come right after the dials. Two guided walks (`train/Training.kt`): "Brisk half hour" and "Fast and easy walk" (5 times 3 minutes fast, 3 easy).
+- **Checked:** 140 unit tests; on the phone all recorded walks against the watch's own totals (steps, metres, average heart rate), and the new pages in light and dark. **Not tested:** the "Start a walk" button with the watch
+  (it uses the same call as the workout page), and the trend, which needs readings from more than a month.
+
+**25 Dec: phases 0 and 1 of the plan are built (version 1.6).** The user chose them; the later phases wait.
+- **Body signs** (`insights/BodySigns.kt`, page `signs`): none, minor or major, from the night heart rate against the usual one of this person. Major ones take the place of the sleep
+  summary in the morning notice, minor ones only on request. Known reasons (hard training, alcohol, late meal, cycle) are named next to them.
+- **Rest mode:** for days of illness. Step goal, move reminders, challenges and plans wait, streaks hold, and these days don't count as usual. After two normal nights it asks whether to end.
+  Stored as `LogKind.REST` with an entry on the first day (1) and on the day it is over (0), not one for every day.
+- **Regular sleep** (`sleep/SleepRegularity.kt`, page `regular`): sleep regularity index, 14 nights as a picture, and how much later sleep is on free days. It replaces the spread of bedtimes in the sleep score.
+- **Headlines** (`insights/Headlines.kt`): up to three things that stand out, on the front page. A seen one stays for the day and then keeps quiet for three days.
+- **Readiness in four words:** Rest, Easy, Steady, Push. Body signs, rest mode or a very hard week allow no more than a certain word, whatever the number says.
+- **Front page:** word, sentence and dials first; then signs or rest mode, headlines, advice, quick log, steps, energy. The lists only have pages used in the last 30 days, the rest is under *All tools*.
+- **A better "usual"** (`insights/Baseline.kt`): median of 28 days instead of an average. Days with the watch mostly off (`Wear`, under 60 %) and ill days are left out.
+- **Sleep report:** the heart rate through the night, and the first three hours against the rest (`sleep/NightShape.kt`).
+- **Corrected:** the injury claim, the step curve, the journal (needs 10 nights on each side and corrects for looking at many habits), blood pressure no longer counts as a habit and says "not calibrated".
+- **Found on real readings:** three low values within minutes during a workout counted as the resting heart rate. Now three samples must span at least 15 minutes (`HeartMath.resting`). (They looked like misreadings, but were steps a minute, see 1.7.)
+- **Blood oxygen and blood pressure are measured every 10 minutes**, day and night, like the heart rate (plan 0.1). Quite a few of the samples are empty. The app writes the pace into its log at each sync.
+- **Checked:** 124 unit tests; on the phone the new and changed pages in light and dark, rest mode on and off, the notice, and major signs with made-up values. **Not tested:** a real morning notice with
+  signs, the question to end rest mode, the evening tip to charge. Body signs had only three weeks of readings to look back on; look again after 60 days (goal: at most two episodes without a known reason).
 
 **25 Dec: new name, icon and look (version 1.5).** The user chose the name **Core Health** and, from two drawings, the look in the style of Apple
 Health (the other one was in the style of Google Health). Name and icon are the app's own, no names or logos of those companies.
@@ -49,6 +96,7 @@ camera, and a small pill that also works on the lock screen, and **nothing on th
 - **Alarm:** when the watch buzzes and the phone is in use, Stop and Snooze are in the island. When the phone itself rings, `AlarmActivity` opens;
   while the service is on, Android lets it do so from the background too.
 - **Testing:** `uiautomator dump` pauses all accessibility services, so the island disappears for a moment. Use screenshots.
+  `adb shell am force-stop` (used to measure a cold start) makes Android switch the island's accessibility service **off**; the user then has to switch it on again.
 
 **25 Dec: the Today tab, with the features of the big fitness apps (version 1.2).** The user asked to study the best five tracker apps and build
 their features. Compared: Google Health, Garmin Connect, Samsung Health, WHOOP and Zepp. The app now opens on a new tab, **Today**
@@ -402,7 +450,7 @@ $env:JAVA_HOME="$HOME\jdk-21"; .\gradlew.bat assembleDebug -q --console=plain
 
 - **JDK:** Microsoft OpenJDK 21, unpacked to `jdk-21` in the user folder on 25 Dec (the earlier one in Program Files is gone). Two Gradle runs at
   the same time in this folder break each other. `--configuration-cache --build-cache` makes builds much faster.
-- **Tests:** `.\gradlew.bat testDebugUnitTest` (merge rules, days report, sync range, worn or not, times, sleep score, reminder rules, all scores, timers, foods, when the island shows). They run on
+- **Tests:** `.\gradlew.bat testDebugUnitTest` (merge rules, days report, sync range, worn or not, times, sleep score, reminder rules, all scores, body signs, headlines, timers, foods, the scale and body values, when the island shows). They run on
   the PC. Never run `connectedAndroidTest` on the user's phone: it uninstalls the app and deletes the readings.
 - **For everyday use install the release build:** `.\gradlew.bat assembleRelease`, then
   `app\build\outputs\apk\release\app-release.apk`. It is minified (about 4.5 MB instead of 62 MB) and much faster. It is signed with this PC's
@@ -439,7 +487,9 @@ $env:JAVA_HOME="$HOME\jdk-21"; .\gradlew.bat assembleDebug -q --console=plain
 - `--es char <uuid> --ez read true` reads a characteristic once; the value appears in the log as `R <char> <hex>`.
 - The phone must be **unlocked** for any of this: on a locked Oppo/Realme phone the app is frozen.
 - `--ez health_sync true` runs a Health Connect sync.
-- `--es reminder morning` (or `battery`, `bedtime`, `move`, `water`, `heart`, `week`) shows that reminder now; `alarm` really rings, `alarm_wrist` buzzes the watch even when nobody wears it. With another app in front they come in the island. `--ei sport 1` (2 = paused, 0 = over) and `--ei face 40` (-1 = over) pretend a workout or a watch face on its way; nothing goes to the watch.
+- `--ei theme 2` (dark; 1 = light, 0 = like the phone) changes the look until the app restarts, without storing it.
+- `--es reminder morning` (or `signs`, `battery`, `bedtime`, `move`, `water`, `heart`, `week`) shows that reminder now; `alarm` really rings, `alarm_wrist` buzzes the watch even when nobody wears it. With another app in front they come in the island. `--ei sport 1` (2 = paused, 0 = over) and `--ei face 40` (-1 = over) pretend a workout or a watch face on its way; nothing goes to the watch.
+- `--es scale <hex> [--el at <ms>]` works as if the bathroom scale had sent these bytes (see "Bathroom scale"; at least 15 bytes, starting with C0). `--es reminder weigh`, `fast` and `fast_done` show those reminders.
 - `--ez widget true` draws the home screen widget into `files/widget.png`.
 - `am start -f 0x24000000 -n com.corewatch.companion/.MainActivity --es page <key>` opens a page of the Today tab (also in the release build; without `-f` Android drops the page when the app was started by the same command); keys in `TodayScreen.kt`.
 - `--es char <uuid> --es hex <hex>` (or `--es text <ascii>`) writes raw bytes to a characteristic.
@@ -472,15 +522,18 @@ watch.
 | `ui/Theme.kt` | Light and dark colour scheme, one colour for each kind of data, `ink()` for coloured text |
 | `ble/WatchBleClient.kt` | Search, connect, background wait and retries (`ConnState`), MTU 247, GATT operation queue (logs which request got no answer), log. `WatchEvent` |
 | `ble/WatchLinkService.kt` | Foreground service that keeps the app running while linked or waiting; `Restart` starts it after a phone restart or app update |
+| `ble/ExerciseDetail.kt` | Workouts minute by minute (0x0184): heart rate, steps, metres |
 | `ble/DaysReport.kt` | Final totals of finished days (0x0110) `SyncRange` (what a full and a quick sync ask for) and `WornRule` (on the wrist or not) |
 | `reminders/*` | `ReminderRules` and `Reminders` (morning, battery, bedtime); `NudgeRules` and `Nudges` (alarm, medicines, water, move, high heart rate, week, badges); `AlarmActivity` (Stop and Snooze, also over the lock screen) |
-| `insights/*` | `HeartMath` (zones, load, stress, VO2max), `DayFacts` (one summary per day), `Scores` (readiness, training, vitals, sleep plan, energy), `Progress` (records, badges, challenges, journal, cycle), `Insights` (puts it together, advice, trends) |
+| `insights/*` | `HeartMath` (zones, load, stress, VO2max), `DayFacts` (one summary per day), `Baseline` (what is usual), `Wear` (worn time), `Stats`, `Scores` (readiness, training, vitals, sleep plan, energy), `BodySigns` (signs, episodes, rest mode), `Walks` (walks, heart rate at the usual pace, advice), `Burn` (calories by the minute and hour), `Headlines`, `Progress` (records, badges, challenges, journal, cycle), `Insights` (puts it together, advice, trends) |
 | `island/*` | `IslandRules` (when it shows, how long, where the camera is; tested on the PC), `Island` (the windows, what is shown and what taps do), `IslandShape` (the drawing), `IslandFeed` (workout, watch face, tap on the camera), `IslandService` (the accessibility service) |
+| `scale/*` | `ScaleFrame` (one message, and `ScaleSession`: one weighing out of many messages), `ScaleReader` (the Bluetooth scan), `BodyReport` (body values, levels, body type, `Resistance`, `Whose`, tape places), `WeightTable` (CSV) |
+| `insights/Fasting.kt` | Plans, stages and streak of intermittent fasting |
 | `train/Training.kt` | Guided workouts, plans, timer, breathing, food list |
 | `data/Logs.kt` | What the user enters, badges and day summaries (`logs.db`) |
 | `report/Report.kt`, `widget/TodayWidget.kt` | The 7 or 30-day report with PDF; the home screen widget |
-| `ui/TodayScreen.kt`, `BodyPages`, `TrackPages`, `TrainPages`, `ProgressPages`, `Kit` | The Today tab, its pages, and the charts and dialogs they share |
-| `sleep/SleepAnalysis.kt` | The sleep score and report |
+| `ui/TodayScreen.kt`, `WalkPages`, `BodyPages`, `SignsPages`, `WeightPages`, `MeasurePages` (tape, fasting), `TrackPages`, `TrainPages`, `ProgressPages`, `Kit` | The Today tab, its pages, and the charts and dialogs they share |
+| `sleep/*` | `SleepAnalysis` (score and report), `SleepRegularity` (index, picture, free days), `NightShape` (heart rate through the night) |
 | `ble/WatchProtocol.kt` | `WatchLink` and `WatchProtocol` interfaces, `ScreenInfo` |
 | `ble/FissionProtocol.kt` | **The watch protocol:** handshake and bind, sync queue, all decoders, hardware info, face upload |
 | `face/WatchFace.kt` | Face model, placeholders, `DefaultFaces.first()` (plain default for the debug builder), storage |
@@ -544,11 +597,12 @@ per record, `[0:4]` time (LE), `[4]` heart rate, `[5]` SpO2, rest 0. One kind pe
 Debug aid: `--es big 0118 --ei days 60` requests any one big-data command and
 logs the raw reply as `Raw 8xxx` (read-only, `FissionProtocol.probeBig`).
 
-**Exercise detail 0x0184 (decoded 19 Dec):** minute-by-minute heart rate during workouts.
-Blocks of 736 bytes (FF padded), up to 60 records of 12 bytes each; header `[0:4]` time of first sample, `[4:8]`
-workout start, `[8:10]` interval 60 s, `[10:12]` count, `[12:14]` record size. Record byte 6 is the heart rate (0 when the
-watch is off the wrist, for example in a workout that was left running).
-The other record fields (probably pace s/km at [0:4] and kcal/min at [4:6]) are unverified and unused. Synced with the normal sync.
+**Exercise detail 0x0184 (decoded 19 Dec, corrected 25 Dec):** workouts minute by minute (`ble/ExerciseDetail.kt`).
+Blocks of 736 bytes (FF padded), up to 60 records of 12 bytes each; header `[0:4]` **end** of the first minute, `[4:8]`
+workout start, `[8:10]` interval 60 s, `[10:12]` count, `[12:14]` record size. A longer workout has several blocks with the same start.
+Record: `[0:4]` pace in s/km, `[4:6]` kcal, `[6:8]` **steps in this minute**, `[8]` metres, `[9]` **heart rate** (0 = none found).
+Verified on every recorded walk: highest, lowest and average of byte 9 are those of the exercise report 0x0115, and the sums of steps, metres and
+kcal are its totals (up to about 1 %, a few minutes are missing at the end). Until version 1.6 byte 6 was taken for the heart rate: at a walk both are around 100 to 120.
 
 **Measuring from the app:** nothing in OnWear's SDK starts an on-demand HR, SpO2 or BP reading (the only "hand measure"
 call reads what was taken on the watch). The watch measures HR itself during a workout (average/max/min are in the
@@ -571,8 +625,8 @@ The reply starts with a 20-byte header: cmd | 0x8000 at [6..8] and the content l
 | 0x0102 today | On fw 4150 (400 bytes): time [0:4], steps [4:8], **kcal** [8:12], metres [12:16]. The other fields are unreliable and not used. |
 | 0x0180 HR | 76-byte blocks: t0 [0:4], interval minutes [8:10], 60 × 1-byte samples at 16+i. 0 = the watch found no pulse (not worn), 255 = that time is still to come. The block that starts at 20:10 ends with an extra 0 for 00:10, which the next block has as well. |
 | 0x0181 steps | 256-byte blocks: t0, interval, count [10:12]. Samples are u32 at 16+4i and hold the **running total since local midnight**. The 00:00 sample still holds the previous day's total, so the app assigns it with day(t-1) and converts totals to per-interval deltas. |
-| 0x0182 SpO2 | 136-byte blocks, 1 byte at 16+2i |
-| 0x0183 BP | 136-byte blocks: systolic at 16+2i, diastolic at 17+2i |
+| 0x0182 SpO2 | 136-byte blocks, 1 byte at 16+2i. Start time [0:4], minutes between samples [8:10] (10 on this watch), number of samples [10:12] |
+| 0x0183 BP | 136-byte blocks: systolic at 16+2i, diastolic at 17+2i. Header as in 0x0182, also every 10 minutes |
 | 0x0113 sleep history | Records of 224 bytes (byte[4]==0) or 824. Little-endian: record time [0:4], version [4], has-nap [5], nap segment index [6], start [8:12], end [12:16], deep min [16:18], light min [18:20], REM min [20:22], resting HR [22] (0 on this watch), segment count [23], then segments at 24+4i: **stage** [0] (0 awake, 1 light, 2 deep, 3 REM), minutes [2:4]. Segments run back to back from start. From OnWear `BigDataParseManage.parseSleepRecords`; stage map from OnWear `HealthDataWriter.mapSleepTypeToHealthConnect`. |
 | 0x0117 current sleep | No time range (like 0x0102). One record in the same layout: the latest night, which may not be in 0x0113 yet. |
 
@@ -602,7 +656,8 @@ Workouts are requested in every sync (`requestSync`), the days report only in th
 
 **Exercise report 0x0115**: 256 bytes per workout, little-endian. `[8:12]` begin, `[12:16]` end (also at `[0:4]`), `[16:20]` seconds (= end − begin, verified),
 `[20:24]` steps, `[24:28]` kcal, `[28:32]` metres, `[36]` sport code, `[37]` max HR, `[38]` min HR, `[39]` average HR.
-20 more `(time, value)` pairs at `[44 + 8i]` and floats (speeds) at `[204…]` are not decoded. They become `ReadingType.EXERCISE` readings
+`[40]` is the highest and `[41]` the average number of steps a minute, the float at `[208]` the average speed in m/s and the one at `[212]` the average pace in s/km (not used by the app).
+20 more `(time, value)` pairs at `[44 + 8i]` are not decoded. Workouts become `ReadingType.EXERCISE` readings
 (id `ex-<begin>`, `Reading.workout`), shown in the **Workouts** card (`ui/WorkoutsCard.kt`) and written to Health Connect as
 `ExerciseSessionRecord` (**new permission `WRITE_EXERCISE`: the user has to tap "Review access" once**). Steps, distance and
 kcal are not written again: they already go in as day data, and Health Connect links the heart-rate samples inside a session by itself.
@@ -627,15 +682,36 @@ bound) sends 13 read-only requests (`FissionProtocol.probe()`) and logs each rep
 |---|---|
 | 0187 stress, 0188 air pressure, 0189 blood components, 018A blood glucose, 0252 system function switch, 0104 sport list | **Not supported.** The reply header is `0x6xxx` (e.g. `6187`) with length 0, not `0x8xxx`. (This reading of `0x6xxx` is an inference, but it was the same for every command the SDK lists that this firmware lacks.) |
 | 0110 days report, 0115 exercise report | **Decoded**, see the section above. 0114 exercise list (20-byte records: end, begin, begin, end, sport code) only repeats 0115. |
-| 0111 hours report (8736 B) | Reply with data, not decoded. By OnWear's bean it is steps, kcal and distance only (adds nothing). |
+| 0111 hours report (8736 B) | **Decoded 25 Dec**, not used: 52 bytes per hour, `[0:4]` time, `[8:12]` steps, `[12:16]` metres, `[16:20]` kcal, all as the **running total of the day up to that hour** (the 00:00 record holds the total of the day before). The rest is 0. |
 | 0207 HR check para (`0000A0050A000100`) | **Decoded 23 Dec** (OnWear `HrDetectPara`), little-endian: start [0:2] and end [2:4] in minutes of the day, **interval in minutes [4:6]**, on [6]. Command 0307 sets it: a header with length 8, then `00 08` and the 8 bytes (`FissionSdkBleManage.setHrDetectPara`). Writing the same 10 minutes back is confirmed with a header `8307` that repeats the length, with nothing after it. **An interval of 5 is refused** (`D307`) and the watch stays at 10. OnWear itself only ever sends 10. |
 | 0204 HRlev algo, 020B HR warn para (`000000000001071C1A0C120006000000`) | Reply with settings data (alert thresholds), not decoded. The commands that set them are unverified. |
 | 0112 sleep report | Reply header `8112`, no data. |
 
 So this watch has no stress, barometer or glucose records, and the SDK has no body temperature, HRV or ECG record at
-all. Done since: exercise sessions and the daily report. Still open: per-workout detail (0184 exercise detail, GPS 02xx,
-the speed floats in 0115), and the alert settings (0204, 020B, set commands unverified).
+all. Done since: exercise sessions, their minutes (0184) and the daily report. Still open: GPS 02xx, and the alert settings (0204, 020B, set commands unverified).
 The probe now covers only 0119, 0207, 020B and 0204; the other commands in the table above were checked once and are gone from it. 0118 is now decoded in the normal sync.
+
+### Bathroom scale (25 Dec, verified on one scale)
+
+Scales for OKOK (Chipsea chips) are never connected. While somebody stands on them they send a Bluetooth advertisement several times a second. Its manufacturer data, **the two bytes of company id included** (15 bytes, big endian):
+
+| Byte | Meaning |
+|---|---|
+| 0 | `C0` = this version of the protocol |
+| 1 | A counter that changes with every message. Not the number of the weighing |
+| 2-3 | Weight. Unit and decimals: see byte 8 |
+| 4-5 | Resistance, ohm x 10. Top bit set = weight and resistance are encrypted (the app says so and gives up) |
+| 6-7 | Product number |
+| 8 | Bit 0: settled (final). Bits 1-2, decimals: 0 = one, 1 = none, 2 = two. Bits 3-4, unit: 0 kg, 1 jin, 2 lb, 3 st:lb. Bit 5: also meant for body fat |
+| 9-14 | The scale's own address. Has to be the sender's, so other devices with `C0` are never mistaken for a scale |
+
+Order of a weighing: bit 0 off with the moving weight, then on with the weight on the display, repeated for some seconds. After stepping off, 0 kg with bit 0 off; the old resistance stays in the messages until the next one. After about 20 s it is quiet.
+
+**Listening** (`ScaleReader`): Android refuses a sixth scan within 30 seconds, so going from page to page keeps the scan that runs. In the background a low-power scan filters by the scale's address; tried on this phone with nearby devices of both address
+types (public and random): about one message a second came through, none from others. In `dumpsys bluetooth_manager`, "0 results (3)" means no results; the 3 is the scanner's number.
+
+Other scales of the family, read from the OKOK app and **not built or tested**: `CA` (byte 1 = 10, 11 or 20: other layouts, for 20 the weight is in 10-11 and ohm x 10 in 12-13), `C4`/`C5`/`C8`/`CB` (newer, partly with several frequencies), `FFF0` (has to be
+connected; service FFF0/FFF1) and the Bluetooth standard's own weight scale service (181D/181B).
 
 ### Face upload: how OnWear chooses the format
 
@@ -773,6 +849,8 @@ Glyphs are opaque (they carry their own background colour), so live fields go on
 point and the Bluetooth image order are untested.
 
 ## Next steps
+
+**Health features: follow `docs/HEALTH_PLAN.md`.** Phases 0 and 1, walking and calories, and weight with the scale are built. Next is phase 2 (day dial, last coffee, energy forecast), when the user asks for it.
 
 0. **Look at "Ocean Sport" on the watch** and install a few of the other new faces; fix any layout issue in
    `designs.py` and rebuild.

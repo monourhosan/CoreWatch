@@ -48,6 +48,7 @@ import com.corewatch.companion.insights.HeartMath
 import com.corewatch.companion.insights.Insights
 import com.corewatch.companion.insights.Progress
 import com.corewatch.companion.insights.Scores
+import com.corewatch.companion.insights.Walks
 import com.corewatch.companion.insights.WorkoutDetail
 import com.corewatch.companion.train.Plan
 import com.corewatch.companion.train.Plans
@@ -74,7 +75,7 @@ private fun LinkRow(title: String, sub: String, onClick: () -> Unit) {
 @Composable
 internal fun GuidedPage(open: (String) -> Unit) {
     var group by rememberSaveable { mutableStateOf("All") }
-    Choices(listOf("All", "Strength", "Cardio", "Stretch"), group, { it }) { group = it }
+    Choices(listOf("All", "Walk", "Strength", "Cardio", "Stretch"), group, { it }) { group = it }
     SectionCard {
         Routines.all.filter { group == "All" || it.group == group }.forEachIndexed { i, r ->
             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -129,7 +130,7 @@ internal fun RoutinePage(vm: AppViewModel, r: Routine, planId: String?, session:
     SectionCard {
         Title("What's in it")
         // Rounds repeat the same exercises; each is listed once.
-        r.steps.filter { !it.rest || r.group == "Run" }.distinctBy { it.name to it.seconds }.forEach { s ->
+        r.steps.filter { !it.rest || r.group == "Run" || r.group == "Walk" }.distinctBy { it.name to it.seconds }.forEach { s ->
             val times = r.steps.count { it.name == s.name && it.seconds == s.seconds }
             EntryRow(s.name, s.hint, (if (times > 1) "$times × " else "") + clock(s.seconds), null)
         }
@@ -215,6 +216,7 @@ private fun doneOf(logs: com.corewatch.companion.data.Logs, p: Plan): Set<Int> =
 @Composable
 internal fun PlansPage(vm: AppViewModel, open: (String) -> Unit) {
     val logs by vm.logs.data.collectAsStateWithLifecycle()
+    if (vm.hub.resting) SectionCard { Text("Rest mode is on. Your plan waits for you: no session gets lost, and you go on where you stopped.") }
     Plans.all.forEach { p ->
         val done = doneOf(logs, p).size
         SectionCard {
@@ -339,12 +341,13 @@ internal fun WorkoutListPage(vm: AppViewModel, x: Insights, open: (String) -> Un
 }
 
 @Composable
-internal fun WorkoutPageOf(vm: AppViewModel, x: Insights, id: String) {
+internal fun WorkoutPageOf(vm: AppViewModel, x: Insights, id: String, open: (String) -> Unit) {
     val data by vm.repo.data.collectAsStateWithLifecycle()
     val w = remember(data, id) { data.of(ReadingType.EXERCISE).firstOrNull { it.id == id } } ?: run { Text("This workout is no longer stored."); return }
     val s = w.workout ?: return
     val times = rememberTimes()
     val d = remember(w, data) { WorkoutDetail.of(w, data, x.rest, x.goals.body) }
+    val walk = x.walking.walks.firstOrNull { it.id == id }
     val end = w.endTime ?: (w.time + (w.value * 60_000).toLong())
     SectionCard {
         Text(times.full(w.time), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -352,17 +355,33 @@ internal fun WorkoutPageOf(vm: AppViewModel, x: Insights, id: String) {
         SummaryRow("Time", Scores.hm(w.value.roundToInt()))
         if (s.meters > 0) SummaryRow("Distance", "%.2f km".format(s.meters / 1000.0))
         if (s.meters >= 200) SummaryRow("Average pace", Progress.pace(w))
-        if (s.steps > 0) SummaryRow("Steps", "%,d".format(s.steps) + if (w.value >= 1) " (${(s.steps / w.value).roundToInt()} a minute)" else "")
-        if (s.kcal > 0) SummaryRow("Active calories", "${s.kcal} kcal")
+        if (s.steps > 0) SummaryRow("Steps", "%,d".format(s.steps) + if (w.value >= 1 && walk == null) " (${(s.steps / w.value).roundToInt()} a minute)" else "")
+        if (walk != null) {
+            SummaryRow("Walking, without the stops", Scores.hm(walk.minutes))
+            walk.cadence?.let { SummaryRow("Steps a minute", "$it") }
+            SummaryRow("Brisk, ${Walks.BRISK} steps or more", "${walk.brisk} min")
+        }
         if (s.avgHr > 0) SummaryRow("Heart rate, average", "${s.avgHr} bpm")
-        if (s.maxHr > 0) SummaryRow("Heart rate, highest", "${s.maxHr} bpm")
+        // The app leaves out the false first value that the watch counts as the highest.
+        (if (d.samples.size >= 10) d.samples.maxOf { it.second }.toInt() else s.maxHr).takeIf { it > 0 }?.let { SummaryRow("Heart rate, highest", "$it bpm") }
+    }
+    if (walk != null || s.kcal > 0) SectionCard {
+        Title("Calories")
+        walk?.kcal?.let { SummaryRow("Burned while walking, all in all", "$it kcal") }
+        if (s.kcal > 0) SummaryRow("Active calories, the watch's count", "${s.kcal} kcal")
+        if (walk?.kcal != null) Dim("The first number comes from your weight and your pace. The watch counts recorded walks very high.")
+    }
+    if (walk?.pulse != null) SectionCard {
+        Title("Your heart at walking pace")
+        BigValue("${walk.pulse}", "bpm at ${x.walking.cadence} steps a minute", MaterialTheme.colorScheme.onSurface)
+        walk.drift?.let { Text(if (kotlin.math.abs(it) < 3) "It stayed the same from the first to the second half." else if (it > 0) "In the second half it was $it higher at the same pace. That happens on long or warm walks; it gets less with better endurance." else "In the second half it was ${-it} lower at the same pace.") }
+        TextButton(onClick = { open("walking") }) { Text("Compare with your other walks") }
     }
     SectionCard {
         Title("What it did")
         SummaryRow("Effort", "%.1f of 21".format(HeartMath.effort(d.load)))
         SummaryRow("Training effect", "%.1f of 5".format(d.effect))
         Text(HeartMath.trainingEffectWord(d.effect))
-        d.recovery?.let { SummaryRow("Heart rate two minutes after", "−$it bpm"); Dim("The faster it drops, the fitter the heart. More than 22 beats in two minutes is good.") }
     }
     if (d.samples.size >= 3) SectionCard {
         Title("Heart rate")
@@ -371,4 +390,10 @@ internal fun WorkoutPageOf(vm: AppViewModel, x: Insights, id: String) {
         val most = d.zones.max().coerceAtLeast(1)
         d.zones.indices.reversed().forEach { i -> BarRow(HeartMath.ZONE_NAMES[i], "${d.zones[i]} min", d.zones[i] / most.toFloat(), ZoneTints[i]) }
     } else Dim("The watch sent no heart rate by the minute for this workout.")
+    val pace = remember(w, data) { data.of(ReadingType.CADENCE).filter { it.time in w.time..end }.map { it.time to it.value } }
+    if (pace.size >= 3) SectionCard {
+        Title("Steps a minute")
+        val mid = (w.time + end) / 2
+        TimeChart(pace, ActivityOrange, w.time, end, if (walk != null) "The dashed line is ${Walks.BRISK}, brisk walking." else "Touch the chart to read a value.", { "${times.clock(it.first)}: ${it.second.toInt()} steps a minute" }, listOf(w.time to times.clock(w.time), mid to times.clock(mid), end to times.clock(end)), lo = 0.0, line = if (walk != null) Walks.BRISK.toDouble() else null)
+    }
 }

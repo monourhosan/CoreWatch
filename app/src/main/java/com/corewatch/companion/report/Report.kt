@@ -30,7 +30,7 @@ class ReportLine(val metric: Metric, val now: String, val before: String?, val c
 class Report(val from: LocalDate, val to: LocalDate, val lines: List<ReportLine>, val notes: List<Pair<String, String>>, val days: List<DayFacts>) {
     companion object {
         private val METRICS = listOf(
-            Metric.STEPS, Metric.DISTANCE, Metric.ACTIVE, Metric.EFFORT, Metric.SLEEP, Metric.SLEEP_SCORE, Metric.READINESS, Metric.RESTING, Metric.HEART,
+            Metric.WALKING, Metric.WALK_HR, Metric.STEPS, Metric.DISTANCE, Metric.BURN, Metric.ACTIVE, Metric.EFFORT, Metric.SLEEP, Metric.SLEEP_SCORE, Metric.REGULAR, Metric.READINESS, Metric.RESTING, Metric.NIGHT, Metric.HEART,
             Metric.STRESS, Metric.OXYGEN, Metric.PRESSURE, Metric.WEIGHT, Metric.WATER, Metric.EATEN, Metric.MOOD,
         )
 
@@ -47,6 +47,9 @@ class Report(val from: LocalDate, val to: LocalDate, val lines: List<ReportLine>
             fun entries(k: LogKind) = logs.of(k).filter { it.time.toDay(x.zone) in from..to }
             val notes = buildList {
                 add("Days with data" to "$worn of $length")
+                days.mapNotNull { it.worn }.takeIf { it.isNotEmpty() }?.let { add("Watch worn a day, average" to "%.0f h".format(it.average() * 0.24)) }
+                days.count { it.ill }.takeIf { it > 0 }?.let { add("Days in rest mode" to "$it") }
+                days.count { (it.signs ?: 0) > 0 }.takeIf { it > 0 }?.let { add("Mornings with body signs" to "$it") }
                 add("Step goal reached" to "${days.count { it.steps >= x.goals.steps }} days")
                 add("Sleep goal reached" to "${days.count { (it.sleepMin ?: 0) >= x.goals.sleepMin }} nights")
                 add("Active minutes" to "${days.sumOf { it.activeMin }}")
@@ -115,12 +118,15 @@ class Report(val from: LocalDate, val to: LocalDate, val lines: List<ReportLine>
         return file
     }
 
-    fun shareIntent(context: Context, file: File): Intent {
-        val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-        return Intent.createChooser(
-            Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                .apply { clipData = android.content.ClipData.newRawUri(null, uri) },
-            "Share report",
-        )
-    }
+    fun shareIntent(context: Context, file: File): Intent = shareFile(context, file, "application/pdf", "Share report")
+}
+
+/** Lets the user choose an app for a file in the cache's "reports" folder. */
+fun shareFile(context: Context, file: File, type: String, title: String): Intent {
+    val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    return Intent.createChooser(
+        Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            .apply { clipData = android.content.ClipData.newRawUri(null, uri) },
+        title,
+    )
 }

@@ -118,24 +118,32 @@ class MainActivity : ComponentActivity() {
                         openFileOutput("widget.png", MODE_PRIVATE).use { com.corewatch.companion.widget.TodayWidget.picture(this@MainActivity, vm.insights.value, (320 * d).toInt(), (90 * d).toInt()).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
                         return
                     }
-                    // adb ... --es reminder morning|battery|bedtime: shows that reminder now, to see how it looks.
+                    // adb ... --es scale <hex of the manufacturer data> [--el at <ms>]: as if the bathroom scale had sent it.
+                    i.getStringExtra("scale")?.hexToBytesOrNull()?.let { b ->
+                        if (b.size >= 15) vm.hub.scale.heard(b, b.sliceArray(9..14).joinToString(":") { x -> "%02X".format(x) }, i.getLongExtra("at", System.currentTimeMillis()))
+                        return
+                    }
+                    // adb ... --es reminder morning|signs|battery|bedtime: shows that reminder now, to see how it looks.
                     i.getStringExtra("reminder")?.let { kind ->
                         val r = vm.hub.reminders
                         when (kind) {
                             "battery" -> r.showBattery(20)
                             "bedtime" -> r.showBedtime()
                             "move" -> vm.hub.nudges.showTest("move")
-                            "water" -> vm.hub.nudges.showTest("water")
+                            "water", "weigh", "fast", "fast_done" -> vm.hub.nudges.showTest(kind)
                             "heart" -> vm.hub.nudges.showTest("heart")
                             "week" -> vm.hub.nudges.showWeek()
                             "alarm" -> vm.hub.nudges.ring()
                             "alarm_wrist" -> vm.hub.nudges.ring(onWrist = true)
+                            "signs" -> vm.insights.value?.let { r.showSigns(it.signs, null) }
                             "morning" -> com.corewatch.companion.sleep.SleepAnalysis.lastNight(vm.repo.data.value.all)?.let(vm.hub::analyse)?.let(r::showMorning)
                         }
                         return
                     }
                     // adb ... --ei sport 0|1|2 or --ei face 0..100 (-1 = over): pretends a workout or a watch
                     // face is going on, to see the island. Nothing is sent to the watch, unless you press a button in it.
+                    // adb ... --ei theme 0|1|2: phone, light or dark, only until the app restarts.
+                    if (i.hasExtra("theme")) { vm.themeMode.value = i.getIntExtra("theme", 0); return }
                     if (i.hasExtra("sport")) { vm.hub.sportState.value = i.getIntExtra("sport", 0); return }
                     if (i.hasExtra("face")) { vm.hub.faceUploadProgress.value = i.getIntExtra("face", -1).takeIf { it in 0..100 }; return }
                     if (i.getBooleanExtra("probe", false)) { vm.ble.protocol.probe(); return }

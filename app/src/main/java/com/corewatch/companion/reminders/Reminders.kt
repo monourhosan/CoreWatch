@@ -13,6 +13,7 @@ import com.corewatch.companion.MainActivity
 import com.corewatch.companion.R
 import com.corewatch.companion.data.AppPrefs
 import com.corewatch.companion.data.Reading
+import com.corewatch.companion.insights.BodySigns
 import com.corewatch.companion.island.IslandKind
 import com.corewatch.companion.island.IslandMessage
 import com.corewatch.companion.sleep.SleepAnalysis
@@ -28,20 +29,32 @@ class Reminders(private val context: Context, private val prefs: AppPrefs) {
     /** The watch reported its battery level. */
     fun onBattery(percent: Int, charging: Boolean) {
         prefs.lastBattery = percent
+        prefs.batteryMark = ReminderRules.mark(prefs.batteryMark, percent, charging, System.currentTimeMillis())
         val (warn, warned) = ReminderRules.battery(percent, charging, prefs.batteryWarned)
         if (warned != prefs.batteryWarned) prefs.batteryWarned = warned
         if (warn && prefs.remindBattery) showBattery(percent)
         if (!warned) { manager.cancel(ID_BATTERY); island.dismiss(ID_BATTERY) }
     }
 
-    /** New readings are in. [report] works out the sleep report, and is only called when there is a night to show. */
-    fun onSynced(nights: List<Reading>, report: (Reading) -> SleepReport?) {
-        if (!prefs.remindMorning) return
+    /**
+     * New readings are in. [report] works out the sleep report, and is only called when there is a night to show. The day's
+     * only health notice is part of this one: with [signs] worth telling, they take the place of the sleep summary.
+     */
+    fun onSynced(nights: List<Reading>, signs: BodySigns?, resting: Boolean, report: (Reading) -> SleepReport?) {
+        val tell = ReminderRules.tellSigns(signs?.level, resting, prefs.remindSigns, prefs.remindMinor)
+        if (!prefs.remindMorning && !tell) return
         val night = ReminderRules.nightToShow(nights, prefs.lastNightShown, System.currentTimeMillis()) ?: return
         val r = report(night) ?: return
         prefs.lastNightShown = night.id
-        showMorning(r)
+        if (tell) showSigns(signs!!, r) else showMorning(r)
     }
+
+    fun showSigns(s: BodySigns, r: SleepReport?) = show(
+        ID_MORNING, IslandKind.HEART, "${s.level?.word ?: "Body signs"} this morning",
+        s.reasons.joinToString(". ") { it.trimEnd('.') } + ". Take it easy and see how you feel. Often it is a late meal, alcohol, stress or a hard workout, and not an illness." +
+            (r?.let { " You slept ${SleepAnalysis.hm(it.asleepMin)}, sleep score ${it.score}." } ?: ""),
+        page = PAGE_SIGNS, short = "Signs", lockedTitle = "Good morning",
+    )
 
     /** Sets, moves or removes the alarm for the bedtime reminder. Safe to call at any time. */
     fun scheduleBedtime() {
@@ -74,13 +87,18 @@ class Reminders(private val context: Context, private val prefs: AppPrefs) {
         page = PAGE_SLEEP_REPORT, short = SleepAnalysis.hm(r.asleepMin),
     )
 
+    /** It is evening, and the watch would run empty before the morning. */
+    fun chargeNow(now: ZonedDateTime = ZonedDateTime.now()): Boolean = prefs.lastBattery >= 0 && ReminderRules.chargeNow(
+        prefs.lastBattery, ReminderRules.drain(prefs.batteryMark, prefs.lastBattery, now.toInstant().toEpochMilli()), now, prefs.wakeMinute, prefs.sleepGoalMin,
+    )
+
     fun showBedtime() {
         val sleepBy = SleepAnalysis.clockOfMinutes(ReminderRules.sleepBy(prefs.wakeMinute, prefs.sleepGoalMin))
-        val low = prefs.lastBattery in 0..ReminderRules.BATTERY_OK
+        val low = chargeNow()
         show(
             ID_BEDTIME, IslandKind.BEDTIME, "Time to wind down",
             "Be asleep by $sleepBy to get ${SleepAnalysis.hm(prefs.sleepGoalMin)} before you get up at ${SleepAnalysis.clockOfMinutes(prefs.wakeMinute)}." +
-                if (low) " The watch is at ${prefs.lastBattery}%: charge it a little first." else "",
+                if (low) " The watch is at ${prefs.lastBattery}% and won't last the night: charge it for about 30 minutes first." else "",
             page = null,
         )
     }
@@ -89,7 +107,7 @@ class Reminders(private val context: Context, private val prefs: AppPrefs) {
 
     private val island get() = (context.applicationContext as CoreWatchApp).hub.island
 
-    private fun show(id: Int, kind: IslandKind, title: String, text: String, page: String?, short: String = kind.short) {
+    private fun show(id: Int, kind: IslandKind, title: String, text: String, page: String?, short: String = kind.short, lockedTitle: String = title) {
         if (manager.getNotificationChannel(CHANNEL) == null) {
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "Reminders", NotificationManager.IMPORTANCE_DEFAULT))
         }
@@ -104,7 +122,7 @@ class Reminders(private val context: Context, private val prefs: AppPrefs) {
             base().setContentTitle(title).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public).build(),
         )
-        island.show(IslandMessage(id, kind, title, text, short = short) { manager.cancel(id); context.applicationContext.startActivity(Intent(screen).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) })
+        island.show(IslandMessage(id, kind, title, text, short = short, lockedTitle = lockedTitle) { manager.cancel(id); context.applicationContext.startActivity(Intent(screen).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) })
     }
 
     /** The bedtime alarm went off: show the reminder and set the next one. */
@@ -118,6 +136,7 @@ class Reminders(private val context: Context, private val prefs: AppPrefs) {
 
     companion object {
         const val PAGE_SLEEP_REPORT = "sleepreport"
+        const val PAGE_SIGNS = "signs"
         private const val CHANNEL = "reminders"
         private const val ID_BATTERY = 11
         private const val ID_MORNING = 12

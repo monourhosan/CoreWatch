@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.corewatch.companion.AppViewModel
 import com.corewatch.companion.data.ReadingType
+import com.corewatch.companion.insights.Baseline
 import com.corewatch.companion.insights.DayFacts
 import com.corewatch.companion.insights.DayFactsBuilder
 import com.corewatch.companion.insights.Energy
@@ -41,6 +42,8 @@ import com.corewatch.companion.insights.Insights
 import com.corewatch.companion.insights.Part
 import com.corewatch.companion.insights.Scores
 import com.corewatch.companion.insights.Sex
+import com.corewatch.companion.insights.SignLevel
+import com.corewatch.companion.insights.Wear
 import com.corewatch.companion.sleep.Profile
 import com.corewatch.companion.sleep.SleepAnalysis
 import java.time.LocalDate
@@ -57,11 +60,11 @@ internal fun LocalDate.letter(): String = dayOfWeek.getDisplayName(TextStyle.SHO
 internal fun Insights.midnight(): Long = date.atStartOfDay(zone).toInstant().toEpochMilli()
 
 @Composable
-private fun NotMedical() = Dim("An estimate from a wrist watch, for your own interest. It can't find or rule out an illness.")
+internal fun NotMedical() = Dim("An estimate from a wrist watch, for your own interest. It can't find or rule out an illness.")
 
 /** Bars for the last 7 days of one value. */
 @Composable
-private fun WeekBars(x: Insights, title: String, color: androidx.compose.ui.graphics.Color, goal: Double? = null, format: (Double) -> String, pick: (DayFacts) -> Double?) {
+internal fun WeekBars(x: Insights, title: String, color: androidx.compose.ui.graphics.Color, goal: Double? = null, format: (Double) -> String, pick: (DayFacts) -> Double?) {
     val dates = (6 downTo 0).map { x.date.minusDays(it.toLong()) }
     val by = remember(x) { x.days.associateBy { it.date } }
     val values = remember(x) { dates.map { d -> by[d]?.let(pick) } }
@@ -83,10 +86,15 @@ internal fun ReadinessPage(x: Insights, open: (String) -> Unit) {
             Text("It is worked out from the night that ended this morning. Wear the watch while you sleep, and let it sync in the morning.")
         } else {
             Text("Today", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            BigValue("${r.score}", "of 100 · ${r.word}", MaterialTheme.colorScheme.onSurface)
+            Text(r.word, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+            Text("${r.score} of 100", fontWeight = FontWeight.SemiBold)
             Text(x.focus.text)
+            r.pull?.let { SummaryRow(if (it.points >= 75) "Lifts it most" else "Lowers it most", it.name) }
+            if (r.held) Dim("The number alone would allow more, but ${if (x.restMode.on) "you are in rest mode" else if ((x.signs.level ?: SignLevel.NONE) != SignLevel.NONE) "this morning's body signs come first" else "this week was already much harder than usual"}.")
+            Dim(if (r.nights >= Baseline.TRUSTED) "Based on last night and your ${r.nights} nights before it." else "Based on last night and only ${r.nights} earlier ${if (r.nights == 1) "night" else "nights"}. From ${Baseline.TRUSTED} nights on it is surer.")
         }
     }
+    if ((x.signs.level ?: SignLevel.NONE) != SignLevel.NONE) OutlinedButton(onClick = { open("signs") }) { Text("See your body signs") }
     if (r != null) SectionCard {
         Title("What it is made of")
         r.parts.forEachIndexed { i, p -> if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant); BarRow(p.name, p.value, p.points / 100f, scoreTint(p.points), p.explain) }
@@ -143,7 +151,7 @@ internal fun MovePage(x: Insights, stepGoal: Int, onGoal: (Int) -> Unit) {
         Text("Steps today", color = MaterialTheme.colorScheme.onSurfaceVariant)
         BigValue("%,d".format(x.today.steps), "of %,d".format(stepGoal), MaterialTheme.colorScheme.onSurface)
         SummaryRow("Distance", "%.2f km".format(x.today.meters / 1000.0))
-        SummaryRow("Active calories", "${x.today.kcal} kcal")
+        x.burn?.let { SummaryRow("Calories burned so far", "%,d kcal".format(it.soFar)) }
         SummaryRow("Active hours", "${x.today.activeHours} of 12")
     }
     if (x.hourlySteps.any { it > 0 }) SectionCard {
@@ -233,8 +241,9 @@ internal fun StressPage(x: Insights, open: (String) -> Unit) {
 // ---------------------------------------------------------------- vitals and fitness
 
 @Composable
-internal fun VitalsPage(x: Insights) {
-    val out = x.vitals.count { it.inRange == false }
+internal fun VitalsPage(vm: AppViewModel, x: Insights) {
+    val out = x.vitals.count { it.stands }
+    val data by vm.repo.data.collectAsStateWithLifecycle()
     SectionCard {
         Title(if (x.vitals.isEmpty()) "No recent readings" else if (x.vitals.none { it.inRange != null }) "Still learning" else if (out == 0) "All in your usual range" else "$out outside your usual range")
         Text(
@@ -242,7 +251,7 @@ internal fun VitalsPage(x: Insights) {
                 x.vitals.isEmpty() -> "Wear the watch for a day and a night."
                 out >= 2 -> "Several at once can mean that you are getting ill, that you trained hard, or that you slept badly. Take it easy and see how you feel."
                 out == 1 -> "One value alone is often nothing. Look at it again tomorrow."
-                else -> "Your newest values, next to what is normal for you over the last 30 days."
+                else -> "Your newest values, next to what is normal for you over the last four weeks."
             },
         )
     }
@@ -254,15 +263,26 @@ internal fun VitalsPage(x: Insights) {
                 Column(Modifier.weight(1f)) {
                     Text(v.name)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        when (v.inRange) { null -> {} ; else -> { Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(if (v.inRange == true) GoodGreen else FairAmber)); Spacer(Modifier.width(6.dp)) } }
-                        Dim(v.status + (v.usual?.let { " (${if (v.unit == "h") f(it.start) else "%.0f".format(it.start)} to ${f(it.endInclusive)})" } ?: ""))
+                        when (v.inRange.takeIf { v.calibrated }) { null -> {} ; else -> { Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(if (v.inRange == true) GoodGreen else FairAmber)); Spacer(Modifier.width(6.dp)) } }
+                        Dim(v.status + (v.usual?.let { " (${if (v.unit == "h") f(it.start) else "%.0f".format(it.start)} to ${f(it.endInclusive)}), from ${v.days} days" } ?: ""))
                     }
+                    if (!v.calibrated) Dim("Not calibrated: only a hint")
                 }
                 Text(f(v.value), Modifier.padding(start = 12.dp), fontWeight = FontWeight.SemiBold)
             }
         }
     }
-    Dim("The app needs five earlier days before it knows your usual range. Skin temperature and breathing rate are missing, because the watch has no sensor for them.")
+    val pace = remember(data) {
+        // In a workout the watch measures the heart rate every minute.
+        val sport = data.of(ReadingType.EXERCISE).map { it.time..(it.endTime ?: it.time) }
+        listOf("Heart rate, outside workouts" to ReadingType.HEART_RATE, "Blood oxygen" to ReadingType.SPO2, "Blood pressure" to ReadingType.BLOOD_PRESSURE)
+            .mapNotNull { (n, type) -> Wear.pace(data.of(type).takeLast(600).map { it.time }.filter { t -> sport.none { t in it } })?.let { n to it } }
+    }
+    if (pace.isNotEmpty()) SectionCard {
+        Title("How often the watch measures")
+        pace.forEach { (n, min) -> SummaryRow(n, if (min < 60) "every $min min" else "every ${Scores.hm(min)}") }
+    }
+    Dim("The app needs ${Baseline.MIN} earlier days before it knows your usual range. Days with the watch mostly off, and days in rest mode, are left out. Without a cuff to compare with, blood pressure from a wrist can be far off, so it never counts here. Skin temperature and breathing rate are missing, because the watch has no sensor for them.")
     NotMedical()
 }
 
@@ -399,7 +419,9 @@ internal fun DayPage(x: Insights, day: LocalDate, vm: AppViewModel) {
             Title("Movement")
             SummaryRow("Steps", "%,d".format(d.steps) + if (d.steps >= x.goals.steps) "  ✓" else "")
             SummaryRow("Distance", "%.2f km".format(d.meters / 1000.0))
-            SummaryRow("Active calories", "${d.kcal} kcal")
+            if (d.walkMin > 0) SummaryRow("Walking", Scores.hm(d.walkMin) + if (d.briskMin > 0) ", ${d.briskMin} min brisk" else "")
+            d.burn?.let { SummaryRow(if (day == x.date) "Calories burned so far" else "Calories burned", "%,d kcal".format(it)) }
+            SummaryRow("Active calories, from the watch", "${d.kcal} kcal")
             SummaryRow("Active minutes", "${d.activeMin}")
             SummaryRow("Effort", "%.1f of 21".format(d.effort))
         }
@@ -410,15 +432,25 @@ internal fun DayPage(x: Insights, day: LocalDate, vm: AppViewModel) {
                 d.sleepScore?.let { SummaryRow("Sleep score", "$it") }
                 d.readiness?.let { SummaryRow("Readiness", "$it") }
             }
+            d.sri?.let { SummaryRow("Regular sleep, two weeks", "$it of 100") }
             if (d.napMin > 0) SummaryRow("Naps", Scores.hm(d.napMin))
         }
         SectionCard {
             Title("Heart and body")
+            if (d.ill) SummaryRow("Rest mode", "on")
+            d.signs?.let { SummaryRow("Body signs", SignLevel.entries[it.coerceIn(0, 2)].word.removeSuffix(" signs").lowercase()) }
+            d.night?.let { SummaryRow("Heart rate at night", "%.0f bpm".format(it)) }
             d.restingHr?.let { SummaryRow("Resting heart rate", "$it bpm") }
             if (d.hrMin != null && d.hrMax != null) SummaryRow("Heart rate, range", "${d.hrMin} to ${d.hrMax} bpm")
+            d.walkHr?.let { SummaryRow("Heart rate at walking pace", "$it bpm") }
             d.stress?.let { SummaryRow("Stress", "%.1f of 3, ${HeartMath.stressWord(it).lowercase()}".format(it)) }
             d.spo2?.let { SummaryRow("Blood oxygen", "$it%") }
             if (d.sys != null && d.dia != null) SummaryRow("Blood pressure", "${d.sys}/${d.dia}")
+            d.worn?.let { w ->
+                // Today isn't over yet, so its share is of the hours that have passed.
+                SummaryRow("Watch worn", if (day == x.date) "$w% of the day so far" else "${(w * 0.24).roundToInt()} h")
+                if (w < Wear.ENOUGH && day != x.date) Dim("Too little to count for what is usual for you.")
+            }
         }
         val hr = remember(data, day) {
             val from = day.atStartOfDay(x.zone).toInstant().toEpochMilli()

@@ -19,14 +19,25 @@ import com.corewatch.companion.data.LogRepository
 import com.corewatch.companion.data.Reading
 import com.corewatch.companion.data.ReadingRepository
 import com.corewatch.companion.data.ReadingType
+import com.corewatch.companion.data.WalkRepair
 import com.corewatch.companion.health.HealthConnectManager
 import com.corewatch.companion.insights.Goals
 import com.corewatch.companion.insights.Insights
 import com.corewatch.companion.insights.InsightsBuilder
+import com.corewatch.companion.insights.RestMode
 import com.corewatch.companion.island.Island
 import com.corewatch.companion.island.IslandFeed
 import com.corewatch.companion.reminders.Nudges
 import com.corewatch.companion.reminders.Reminders
+import com.corewatch.companion.scale.BodyReport
+import com.corewatch.companion.scale.FatSource
+import com.corewatch.companion.scale.Part
+import com.corewatch.companion.scale.Person
+import com.corewatch.companion.scale.Resistance
+import com.corewatch.companion.scale.ScaleReader
+import com.corewatch.companion.scale.ScaleStep
+import com.corewatch.companion.scale.Weighing
+import com.corewatch.companion.scale.Whose
 import com.corewatch.companion.sleep.Profile
 import com.corewatch.companion.sleep.SleepAnalysis
 import com.corewatch.companion.sleep.SleepReport
@@ -42,10 +53,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -94,6 +110,17 @@ class WatchHub(private val app: Application) {
         ),
         loadAddressType = { prefs.addressType }, saveAddressType = { if (it != prefs.addressType) prefs.addressType = it },
     )
+
+    /** The bathroom scale: listened to while one of its pages is open and, when the user wants that, all the time. */
+    val scale = ScaleReader(app, ::mayUseBluetooth, ::weighed)
+    /** Address of the user's scale, empty while none was chosen. */
+    val scaleAddress = MutableStateFlow(prefs.scaleAddress)
+    val scaleAlways = MutableStateFlow(prefs.scaleAlways)
+    val people = MutableStateFlow(prefs.people)
+    private val oneWeighing = Mutex()
+
+    /** The fast that is going on, or null. */
+    val fast = MutableStateFlow(readFast())
 
     /** Today's totals straight from the watch. */
     val todaySummary = MutableStateFlow<TodaySummary?>(null)
@@ -164,9 +191,17 @@ class WatchHub(private val app: Application) {
                 delay(15 * 60_000L)
             }
         }
+        if (!prefs.walkHeartFixed) scope.launch {
+            val n = repo.remove(WalkRepair::wrong)
+            // The next sync asks for all workouts again, now with their real heart rate.
+            prefs.lastFullSync = 0L
+            prefs.walkHeartFixed = true
+            Log.i("CoreWatch", "Removed $n heart rates in workouts that were steps a minute")
+        }
         refreshHealth()
         reminders.scheduleBedtime()
         nudges.schedule()
+        useScale()
         keepInsightsFresh()
         IslandFeed(app, this).start()
     }
@@ -202,6 +237,84 @@ class WatchHub(private val app: Application) {
         logs.add(LogEntry(LogKind.MEDICINE, System.currentTimeMillis(), value2 = minute.toDouble(), text = m.name, extra = id, id = "med-$id-${LocalDate.now()}-$minute"))
     }
 
+    // ---------- Weight and the bathroom scale ----------
+
+    private fun useScale() = scale.use(prefs.scaleAddress.ifEmpty { null }, prefs.scaleAlways)
+    fun setScale(address: String) { prefs.scaleAddress = address; scaleAddress.value = address; useScale() }
+    fun setScaleAlways(on: Boolean) { prefs.scaleAlways = on; scaleAlways.value = on; useScale() }
+
+    private fun weighed(step: ScaleStep.Done, time: Long) {
+        scope.launch {
+            oneWeighing.withLock {
+                val l = logs.data.first { it.loaded }
+                val all = l.of(LogKind.WEIGHT) + l.of(LogKind.GUEST_WEIGHT)
+                // Stepping on again right away, or the resistance that comes a moment later, is still the same weighing.
+                val same = all.filter { Weighing(it).repeatedBy(step.kg, time) }.maxByOrNull { it.time }
+                val e = same?.copy(value = step.kg, extra = Weighing.extra(step.ohm ?: Weighing(same).ohm)) ?: run {
+                    val who = known(l, time).let { k -> if (k.isEmpty() && prefs.people.isNotEmpty()) null else Whose.of(step.kg, time, k) }
+                    LogEntry(if (who == Whose.ME) LogKind.WEIGHT else LogKind.GUEST_WEIGHT, time, step.kg, text = if (who == Whose.ME) "" else who.orEmpty(), extra = Weighing.extra(step.ohm))
+                }
+                logs.put(listOf(e))
+                weightChanged()
+                if (same?.value != step.kg && !scale.pageOpen) nudges.showWeighed(e, all.filter { it.kind == e.kind && it.text == e.text && it.time < e.time }.maxByOrNull { it.time })
+            }
+        }
+    }
+
+    /** The last weight of everybody who uses the scale. */
+    private fun known(l: com.corewatch.companion.data.Logs, now: Long): List<Whose.Known> = buildList {
+        val mine = l.of(LogKind.WEIGHT).lastOrNull { it.time < now }
+        if (mine != null) add(Whose.Known(Whose.ME, mine.value, mine.time)) else if (prefs.weightKg > 0) add(Whose.Known(Whose.ME, prefs.weightKg.toDouble(), 0))
+        prefs.people.forEach { p -> l.of(LogKind.GUEST_WEIGHT).lastOrNull { it.text == p.id && it.time < now }?.let { add(Whose.Known(p.id, it.value, it.time)) } }
+
+    }
+
+    /** Says whose weight it is: [Whose.ME] or the id of a person. */
+    fun giveWeight(e: LogEntry, who: String) {
+        scope.launch {
+            logs.put(listOf(if (who == Whose.ME) e.copy(kind = LogKind.WEIGHT, text = "") else e.copy(kind = LogKind.GUEST_WEIGHT, text = who)))
+            weightChanged()
+        }
+    }
+
+    fun logWeight(kg: Double, fat: Double?) { scope.launch { logs.put(listOf(LogEntry(LogKind.WEIGHT, System.currentTimeMillis(), kg, fat))); weightChanged() } }
+    fun removeWeight(id: String) { scope.launch { logs.delete(listOf(id)); weightChanged() } }
+
+    /** The latest weight is also the one all calculations use. */
+    private fun weightChanged() {
+        val kg = logs.data.value.latest(LogKind.WEIGHT)?.value?.toFloat() ?: return
+        if (kg != prefs.weightKg) { prefs.weightKg = kg; profile.update { it.copy(weightKg = kg) }; goalsChanged() }
+        scheduleAutoSync()
+    }
+
+    fun setPeople(list: List<Person>) {
+        val gone = prefs.people.map { it.id } - list.map { it.id }.toSet()
+        prefs.people = list; people.value = list
+        if (gone.isNotEmpty()) scope.launch { logs.delete(logs.data.value.of(LogKind.GUEST_WEIGHT).filter { it.text in gone }.map { it.id }) }
+    }
+
+    // ---------- Fasting ----------
+
+    data class Fast(val start: Long, val hours: Int) { val end get() = start + hours * 3_600_000L }
+    private fun readFast() = if (prefs.fastStart > 0) Fast(prefs.fastStart, prefs.fastHours) else null
+
+    fun startFast(hours: Int = prefs.fastHours, start: Long = System.currentTimeMillis()) {
+        prefs.fastHours = hours; prefs.fastStart = start
+        fast.value = readFast()
+        nudges.schedule()
+    }
+
+    /** Ends the fast. One of less than an hour was a mistake and isn't kept. */
+    fun endFast() {
+        val f = fast.value ?: return
+        val minutes = (System.currentTimeMillis() - f.start) / 60_000
+        if (minutes >= 60) logs.add(LogEntry(LogKind.FAST, f.start, minutes.toDouble(), f.hours.toDouble(), id = "fast-${f.start}"))
+        else say("Shorter than an hour, so it wasn't saved")
+        prefs.fastStart = 0
+        fast.value = null
+        nudges.schedule()
+    }
+
     private suspend fun handle(e: WatchEvent) {
         when (e) {
             is WatchEvent.HeartRate -> {
@@ -230,8 +343,7 @@ class WatchHub(private val app: Application) {
                     if (e.full) prefs.lastFullSync = e.startedAt
                     watchSyncedAt.value = e.startedAt
                 }
-                val nights = repo.data.value.of(ReadingType.SLEEP)
-                withContext(Dispatchers.Default) { reminders.onSynced(nights, ::analyse) }
+                if (morning?.isActive != true) morning = scope.launch { morningNotice() }
                 nudges.onSynced()
             }
             is WatchEvent.Worn -> worn.value = e.worn
@@ -258,9 +370,32 @@ class WatchHub(private val app: Application) {
         }
     }
 
+    private var morning: Job? = null
+    private var lastChange = 0L
+
+    private suspend fun morningNotice() {
+        // The body signs have to know the night that just arrived. When working them out fails, the summary comes without them.
+        val x = withTimeoutOrNull(15_000) { insights.filterNotNull().first { it.now >= lastChange } }
+        val nights = repo.data.value.of(ReadingType.SLEEP)
+        withContext(Dispatchers.Default) { reminders.onSynced(nights, x?.signs, resting, ::analyse) }
+    }
+
+    /** Rest mode is on: the user is ill, and everything that asks for movement waits. */
+    val resting: Boolean get() = RestMode.on(logs.data.value, LocalDate.now(), ZoneId.systemDefault())
+
+    fun setResting(on: Boolean) {
+        val day = LocalDate.now()
+        val id = "rest-$day"
+        val began = logs.data.value.on(LogKind.REST, day).any { it.id == id && it.value > 0 }
+        // Ending it on the day it began means that it never was on.
+        if (!on && began && insights.value?.restMode?.since == day) logs.remove(id)
+        else logs.add(LogEntry(LogKind.REST, System.currentTimeMillis(), if (on) 1.0 else 0.0, id = id))
+    }
+
     private suspend fun store(readings: List<Reading>) {
         val changed = repo.addAll(readings)
         if (changed == 0) return
+        lastChange = System.currentTimeMillis()
         Log.i("CoreWatch", "$changed new or changed readings (${readings.first().type})")
         scheduleAutoSync()
     }
@@ -363,15 +498,16 @@ class WatchHub(private val app: Application) {
                 val pending = data.all.filterNot { it.synced }
                 val written = if (pending.isEmpty()) emptySet() else withContext(Dispatchers.IO) { health.sync(pending, data.all, ::sleepNotes) }
                 repo.markSynced(data.all.filter { it.id in written })
+                val weights = syncWeights()
                 val now = System.currentTimeMillis()
                 prefs.lastSync = now
                 healthState.update { it.copy(lastSync = now) }
                 Log.i("CoreWatch", "Health Connect: ${pending.size} waiting, ${written.size} written")
                 if (!silent) say(
                     when {
-                        pending.isEmpty() -> "Nothing new to sync"
-                        written.isEmpty() -> "Nothing synced. Check Health Connect permissions."
-                        else -> "Synced ${written.size} readings to Health Connect"
+                        pending.isEmpty() && weights == 0 -> "Nothing new to sync"
+                        written.isEmpty() && weights == 0 -> "Nothing synced. Check Health Connect permissions."
+                        else -> "Synced ${written.size + weights} readings to Health Connect"
                     },
                 )
             } catch (t: Throwable) {
@@ -381,6 +517,27 @@ class WatchHub(private val app: Application) {
                 healthState.update { it.copy(syncing = false) }
             }
         }
+    }
+
+    /**
+     * Brings the user's own weights to Health Connect: new and changed ones are written, deleted ones removed. Body fat
+     * goes along only when it was typed in or really measured, not when it was worked out from weight and height.
+     */
+    private suspend fun syncWeights(): Int {
+        val l = logs.data.value.takeIf { it.loaded } ?: return 0
+        val all = l.of(LogKind.WEIGHT).map(::Weighing)
+        val fake = Resistance.madeUp(all + l.of(LogKind.GUEST_WEIGHT).map(::Weighing))
+        val now = all.associate { w ->
+            val fat = BodyReport.of(w.kg, w.typedFat, w.ohm.takeIf { fake == null }, goals.value.body, Part.tape(l.of(LogKind.MEASURE), w.time)).estimates.firstOrNull { it.source == FatSource.TYPED || it.source == FatSource.RESISTANCE }?.percent
+            "${w.id}|${w.time}|${w.kg}|${fat?.let { "%.1f".format(java.util.Locale.US, it) } ?: ""}" to HealthConnectManager.Weight(w.id, w.time, w.kg, fat, w.fromScale)
+        }
+        val before = prefs.hcWeights
+        val fresh = now.filterKeys { it !in before }
+        val gone = before.map { it.substringBefore('|') }.toSet() - all.map { it.id }.toSet()
+        if (fresh.isEmpty() && gone.isEmpty()) return 0
+        if (!withContext(Dispatchers.IO) { health.syncWeights(fresh.values.toList(), gone.toList()) }) return 0
+        prefs.hcWeights = now.keys
+        return fresh.size
     }
 
     /** Corrections of what earlier versions wrote to Health Connect. Each runs once. */
@@ -396,6 +553,15 @@ class WatchHub(private val app: Application) {
             // Earlier nights get the sleep report, without the "fell asleep in N min" that the watch never measured.
             repo.markUnsynced { it.type == ReadingType.SLEEP && !it.isNap }
             prefs.hcSleepReportV2Done = true
+        }
+        if (prefs.walkHeartFixed && !prefs.hcWalkHeartDone) {
+            // The hours with a workout hold steps a minute as heart rate: remove them and write them again.
+            runCatching {
+                val hour = 3_600_000L
+                val works = repo.data.value.of(ReadingType.EXERCISE).map { it.time / hour * hour to ((it.endTime ?: it.time) / hour + 1) * hour }
+                withContext(Dispatchers.IO) { works.forEach { (a, b) -> health.deleteOwnHeartRate(Instant.ofEpochMilli(a), Instant.ofEpochMilli(b)) } }
+                repo.markUnsynced { r -> r.type == ReadingType.HEART_RATE && works.any { (a, b) -> r.time in a until b } }
+            }.onSuccess { prefs.hcWalkHeartDone = true }
         }
         if (!prefs.stepsCleanupDone) {
             // Step records of early test builds had wrong values: remove them before writing the corrected ones.

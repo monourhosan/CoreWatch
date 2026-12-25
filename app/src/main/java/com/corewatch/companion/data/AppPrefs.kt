@@ -7,6 +7,8 @@ import com.corewatch.companion.insights.Journal
 import com.corewatch.companion.insights.Sex
 import com.corewatch.companion.island.IslandSettings
 import com.corewatch.companion.reminders.NudgeSettings
+import com.corewatch.companion.scale.Person
+import com.corewatch.companion.reminders.ReminderRules
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -95,6 +97,18 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("hc_sleep_report_v2", false)
         set(value) = prefs.edit().putBoolean("hc_sleep_report_v2", value).apply()
 
+    /**
+     * Set once the heart rates in workouts that were really steps a minute are gone from the phone (see WalkRepair).
+     */
+    var walkHeartFixed: Boolean
+        get() = prefs.getBoolean("walk_heart_v3", false)
+        set(value) = prefs.edit().putBoolean("walk_heart_v3", value).apply()
+
+    /** The same for Health Connect. */
+    var hcWalkHeartDone: Boolean
+        get() = prefs.getBoolean("hc_walk_heart_v3", false)
+        set(value) = prefs.edit().putBoolean("hc_walk_heart_v3", value).apply()
+
     // ---- link and sync ----
 
     /** False after the user pressed Disconnect: then nothing connects until they press Connect or open the app again. */
@@ -151,7 +165,49 @@ class AppPrefs(context: Context) {
         get() = prefs.getInt("last_battery", -1)
         set(value) = prefs.edit().putInt("last_battery", value).apply()
 
+    /** The highest battery level since the last charge, to tell how fast the watch uses it up. */
+    var batteryMark: ReminderRules.BatteryMark?
+        get() = prefs.getLong("battery_mark_at", 0L).takeIf { it > 0 }?.let { ReminderRules.BatteryMark(prefs.getInt("battery_mark", 0), it) }
+        set(value) = prefs.edit().putInt("battery_mark", value?.percent ?: 0).putLong("battery_mark_at", value?.at ?: 0L).apply()
+
+    /** Body signs in the morning notice: major ones, and minor ones too. */
+    var remindSigns: Boolean
+        get() = prefs.getBoolean("remind_signs", true)
+        set(value) = prefs.edit().putBoolean("remind_signs", value).apply()
+    var remindMinor: Boolean
+        get() = prefs.getBoolean("remind_signs_minor", false)
+        set(value) = prefs.edit().putBoolean("remind_signs_minor", value).apply()
+
     // ---- goals and details for the Today tab ----
+
+    /** The days without work, bit 0 = Monday … bit 6 = Sunday. Until the user picks them, the weekend of the place the clock is set to. */
+    var freeDays: Int
+        get() = prefs.getInt("free_days", -1).takeIf { it >= 0 } ?: localWeekend()
+        set(value) = prefs.edit().putInt("free_days", value).apply()
+
+    private fun localWeekend(): Int = runCatching {
+        // The time zone knows the country better than the language does: English is often set outside of the USA.
+        val region = runCatching { android.icu.util.TimeZone.getRegion(java.util.TimeZone.getDefault().id) }.getOrNull()?.takeIf { it.length == 2 } ?: java.util.Locale.getDefault().country
+        // Android's table is wrong for this country: the weekend is Friday and Saturday.
+        if (region == "BD") return@runCatching 0b0110000
+        val w = android.icu.util.Calendar.getWeekDataForRegion(region)
+        var bits = 0
+        var d = w.weekendOnset
+        // Android counts from Sunday = 1.
+        repeat(7) { bits = bits or (1 shl ((d + 5) % 7)); if (d == w.weekendCease) return@runCatching bits; d = d % 7 + 1 }
+        bits
+    }.getOrNull()?.takeIf { it in 1..126 } ?: 0b1100000
+
+    /** Pairs of a key and a day (ISO): when each headline was last on the screen, and when each page was last opened. */
+    var headlinesSeen: Map<String, String>
+        get() = days("headlines_seen")
+        set(value) = prefs.edit().putString("headlines_seen", lines(value)).apply()
+    var toolsUsed: Map<String, String>
+        get() = days("tools_used")
+        set(value) = prefs.edit().putString("tools_used", lines(value)).apply()
+
+    private fun days(key: String) = prefs.getString(key, "").orEmpty().split('\n').filter { '\t' in it }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
+    private fun lines(m: Map<String, String>) = m.entries.joinToString("\n") { "${it.key.replace('\n', ' ').replace('\t', ' ')}\t${it.value}" }
 
     var sex: Sex
         get() = Sex.entries.getOrElse(prefs.getInt("sex", 0)) { Sex.UNSET }
@@ -175,6 +231,35 @@ class AppPrefs(context: Context) {
         get() = prefs.getFloat("weight_goal", 0f)
         set(value) = prefs.edit().putFloat("weight_goal", value).apply()
 
+    /** Bluetooth address of the user's bathroom scale, empty while none was chosen. */
+    var scaleAddress: String
+        get() = prefs.getString("scale_address", "").orEmpty()
+        set(value) = prefs.edit().putString("scale_address", value).apply()
+
+    /** Take in a weighing while the app is closed too. */
+    var scaleAlways: Boolean
+        get() = prefs.getBoolean("scale_always", true)
+        set(value) = prefs.edit().putBoolean("scale_always", value).apply()
+
+    /** The others who use the scale. */
+    var people: List<Person>
+        get() = prefs.getString("people", null)?.let { runCatching { Json.decodeFromString<List<Person>>(it) }.getOrNull() }.orEmpty()
+        set(value) = prefs.edit().putString("people", Json.encodeToString(value)).apply()
+
+    /** The weights that are in Health Connect, each as "id|time|kg|fat". */
+    var hcWeights: Set<String>
+        get() = prefs.getStringSet("hc_weights", null).orEmpty().toSet()
+        set(value) = prefs.edit().putStringSet("hc_weights", value).apply()
+
+    /** The fast that is going on: when it began (epoch ms, 0 = none) and its goal in hours. */
+    var fastStart: Long
+        get() = prefs.getLong("fast_start", 0L)
+        set(value) = prefs.edit().putLong("fast_start", value).apply()
+
+    var fastHours: Int
+        get() = prefs.getInt("fast_hours", 16)
+        set(value) = prefs.edit().putInt("fast_hours", value).apply()
+
     /** Blood sugar in mg/dL instead of mmol/L. It is always stored in mmol/L. */
     var glucoseMg: Boolean
         get() = prefs.getBoolean("glucose_mg", false)
@@ -194,7 +279,7 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("hidden_tools", "").orEmpty().split('\n').filter { it.isNotBlank() }.toSet()
         set(value) = prefs.edit().putString("hidden_tools", value.joinToString("\n")).apply()
 
-    val goals: Goals get() = Goals(Body(ageYears, sex, heightCm, weightKg, ownMaxHr), stepGoal, sleepGoalMin, wakeMinute, waterGoal)
+    val goals: Goals get() = Goals(Body(ageYears, sex, heightCm, weightKg, ownMaxHr), stepGoal, sleepGoalMin, wakeMinute, waterGoal, freeDays)
 
     // ---- reminders by the clock and by what the watch measures ----
 
@@ -205,12 +290,16 @@ class AppPrefs(context: Context) {
                 prefs.getBoolean("nudge_heart", d.heart), prefs.getInt("nudge_heart_high", d.heartHigh), prefs.getBoolean("nudge_week", d.week),
                 prefs.getBoolean("nudge_cheer", d.cheer), prefs.getBoolean("nudge_buzz", d.buzz),
                 prefs.getBoolean("alarm_on", d.alarm), prefs.getInt("alarm_minute", d.alarmMinute), prefs.getInt("alarm_days", d.alarmDays),
+                prefs.getBoolean("nudge_weigh", d.weigh), prefs.getInt("nudge_weigh_minute", d.weighMinute), prefs.getInt("nudge_weigh_days", d.weighDays),
+                prefs.getBoolean("nudge_fast", d.fast), prefs.getInt("nudge_fast_minute", d.fastMinute),
             )
         }
         set(v) = prefs.edit().putBoolean("nudge_move", v.move).putBoolean("nudge_water", v.water).putInt("nudge_water_every", v.waterEveryMin)
             .putBoolean("nudge_heart", v.heart).putInt("nudge_heart_high", v.heartHigh).putBoolean("nudge_week", v.week)
             .putBoolean("nudge_cheer", v.cheer).putBoolean("nudge_buzz", v.buzz)
-            .putBoolean("alarm_on", v.alarm).putInt("alarm_minute", v.alarmMinute).putInt("alarm_days", v.alarmDays).apply()
+            .putBoolean("alarm_on", v.alarm).putInt("alarm_minute", v.alarmMinute).putInt("alarm_days", v.alarmDays)
+            .putBoolean("nudge_weigh", v.weigh).putInt("nudge_weigh_minute", v.weighMinute).putInt("nudge_weigh_days", v.weighDays)
+            .putBoolean("nudge_fast", v.fast).putInt("nudge_fast_minute", v.fastMinute).apply()
 
     /** The island around the camera. */
     var island: IslandSettings

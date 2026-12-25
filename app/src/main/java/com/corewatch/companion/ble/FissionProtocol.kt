@@ -715,7 +715,7 @@ class FissionProtocol(
                     prevV = v
                 }
             }
-            CMD_SPO2_RECORD or 0x8000 -> forBlocks(c, 136) { o ->
+            CMD_SPO2_RECORD or 0x8000 -> { logPace("Blood oxygen", c); forBlocks(c, 136) { o ->
                 val t0 = le(c, o, 4)
                 val step = le(c, o + 8, 2) * 60L
                 val count = le(c, o + 10, 2).toInt()
@@ -723,8 +723,8 @@ class FissionProtocol(
                     val v = c[o + 16 + i * 2].toInt() and 0xFF
                     if (v in 70..100) readings += reading("o2", ReadingType.SPO2, t0 + i * step, v.toDouble())
                 }
-            }
-            CMD_BLOOD_PRESSURE_RECORD or 0x8000 -> forBlocks(c, 136) { o ->
+            } }
+            CMD_BLOOD_PRESSURE_RECORD or 0x8000 -> { logPace("Blood pressure", c); forBlocks(c, 136) { o ->
                 val t0 = le(c, o, 4)
                 val step = le(c, o + 8, 2) * 60L
                 val count = le(c, o + 10, 2).toInt()
@@ -735,7 +735,7 @@ class FissionProtocol(
                         readings += reading("bp", ReadingType.BLOOD_PRESSURE, t0 + i * step, sys.toDouble(), value2 = dia.toDouble())
                     }
                 }
-            }
+            } }
             // Hand measurements 0x0118, 8 bytes each: [0:4] time (LE), [4] heart rate, [5] SpO2, the rest 0.
             // A measurement of one kind has the other byte 0. The ones that coincide with history samples agree with
             // them, but most are NOT in the 0x0180/0x0182 history, so they are new data. Same ids as the history
@@ -749,27 +749,11 @@ class FissionProtocol(
                     if (o2 in 70..100) readings += reading("o2", ReadingType.SPO2, t, o2.toDouble())
                 }
             }
-            // Exercise detail 0x0184: blocks of 736 bytes (padded with FF), at most 60 samples per block, one per
-            // minute. Header: [0:4] time of first sample, [4:8] workout start, [8:10] interval s (60), [10:12] count,
-            // [12:14] record size (12). Record: [0:4] pace s/km (guess), [4:6] kcal/min (guess), [6] heart rate,
-            // rest unknown. Byte 6 is heart rate, 0 once the watch is off the wrist. Only HR is used.
-            CMD_EXERCISE_DETAIL or 0x8000 -> forBlocks(c, 736) { o ->
-                val t0 = le(c, o, 4)
-                val step = le(c, o + 8, 2)
-                val count = le(c, o + 10, 2).toInt()
-                val size = le(c, o + 12, 2).toInt()
-                if (t0 > MIN_EPOCH && step in 1..600 && size >= 8 && count in 1..60) {
-                    for (i in 0 until count) {
-                        val p = o + 16 + i * size
-                        if (p + size > c.size) break
-                        val hr = c[p + 6].toInt() and 0xFF
-                        if (hr in 35..220) readings += reading("hr", ReadingType.HEART_RATE, t0 + i * step, hr.toDouble())
-                    }
-                }
-            }
+            CMD_EXERCISE_DETAIL or 0x8000 -> readings += ExerciseDetail.readings(ExerciseDetail.parse(c))
             // Exercise report, 256 bytes per workout (OnWear parseExerciseReport). Little-endian:
             //   [0:4] end  [8:12] begin  [12:16] end  [16:20] seconds  [20:24] steps  [24:28] kcal  [28:32] metres
-            //   [36] sport code  [37] max HR  [38] min HR  [39] average HR. Verified: seconds = end - begin.
+            //   [36] sport code  [37] max HR  [38] min HR  [39] average HR  [40] max steps a minute  [41] average steps a
+            //   minute  [208] average speed in m/s (float)  [212] average pace in s/km (float). Verified: seconds = end - begin.
             CMD_EXERCISE_REPORT or 0x8000 -> forBlocks(c, 256) { o ->
                 val begin = le(c, o + 8, 4)
                 val end = le(c, o + 12, 4)
@@ -931,6 +915,20 @@ class FissionProtocol(
         if (s.calories > 0) list += Reading(id = "kc-$day", type = ReadingType.CALORIES, time = dayStart * 1000, endTime = now * 1000, value = s.calories.toDouble())
         if (s.distanceM > 0) list += Reading(id = "di-$day", type = ReadingType.DISTANCE, time = dayStart * 1000, endTime = now * 1000, value = s.distanceM.toDouble())
         if (list.isNotEmpty()) link.emit(WatchEvent.Readings(list))
+    }
+
+    /**
+     * How often the watch measures blood oxygen and pressure is not documented. Each block says it in its bytes [8:10], in
+     * minutes; this writes it into the log. No values, only the pace.
+     */
+    private fun logPace(name: String, c: ByteArray) {
+        val seen = java.util.TreeMap<Long, IntArray>()
+        forBlocks(c, 136) { o ->
+            val n = seen.getOrPut(le(c, o + 8, 2)) { IntArray(3) }
+            n[0]++
+            for (i in 0 until minOf(le(c, o + 10, 2).toInt(), 60)) { n[1]++; if ((c[o + 16 + i * 2].toInt() and 0xFF).let { it != 0 && it != 0xFF }) n[2]++ }
+        }
+        seen.forEach { (step, n) -> link.log("$name: every $step min, ${n[0]} blocks, ${n[2]} of ${n[1]} samples measured") }
     }
 
     private inline fun forBlocks(c: ByteArray, size: Int, body: (offset: Int) -> Unit) {

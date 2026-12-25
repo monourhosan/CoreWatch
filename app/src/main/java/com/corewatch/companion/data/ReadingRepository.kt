@@ -51,6 +51,19 @@ object ReadingMerge {
 }
 
 /**
+ * Up to version 1.6 the app took the steps a minute in the watch's workout details for heart rate. These wrong samples lie on
+ * full minutes after the start of a workout. The watch's own samples lie on every tenth minute of the clock and stay.
+ */
+object WalkRepair {
+    fun wrong(data: Readings): List<Reading> {
+        val works = data.of(ReadingType.EXERCISE)
+        return data.of(ReadingType.HEART_RATE).filter { r ->
+            r.id.startsWith("hr-") && r.time % 600_000 != 0L && works.any { w -> r.time in w.time..(w.endTime ?: w.time) && (r.time - w.time) % 60_000 <= 3000 }
+        }
+    }
+}
+
+/**
  * Stores the watch's readings on the phone, so nothing is lost before it reaches Health Connect.
  *
  * All work happens on one background worker, in order. Nothing is ever dropped to save space: screens get the rare
@@ -105,6 +118,17 @@ class ReadingRepository(private val context: Context, scope: CoroutineScope) {
     /** Queues matching readings to be written to Health Connect again. */
     suspend fun markUnsynced(predicate: (Reading) -> Boolean) = onWorker {
         store(byId.values.filter { it.synced && predicate(it) }.map { it.copy(synced = false) })
+    }
+
+    /** Deletes readings that turned out to be wrong. [pick] gets all readings in memory. Returns how many were deleted. */
+    suspend fun remove(pick: (Readings) -> List<Reading>): Int = onWorker {
+        val ids = pick(_data.value).map { it.id }.toSet()
+        if (ids.isNotEmpty()) {
+            db.delete(ids)
+            ids.forEach { byId.remove(it); unsaved.remove(it) }
+            publish()
+        }
+        ids.size
     }
 
     /** Every reading ever stored, straight from the database (for the CSV export). */

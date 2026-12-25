@@ -30,6 +30,8 @@ import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Medication
+import androidx.compose.material.icons.outlined.MonitorWeight
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Watch
 import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material.icons.outlined.WbSunny
@@ -89,6 +91,8 @@ private fun look(kind: IslandKind): Pair<ImageVector, Color> = when (kind) {
     IslandKind.SLEEP -> Icons.Outlined.WbSunny to Yellow
     IslandKind.BEDTIME -> Icons.Outlined.Bedtime to Color(0xFFAFA9EC)
     IslandKind.FACE -> Icons.Outlined.Watch to Color(0xFF85B7EB)
+    IslandKind.WEIGHT -> Icons.Outlined.MonitorWeight to Color(0xFFD9A8F0)
+    IslandKind.FAST -> Icons.Outlined.Timer to Yellow
 }
 
 /**

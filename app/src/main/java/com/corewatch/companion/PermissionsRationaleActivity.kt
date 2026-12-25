@@ -30,8 +30,8 @@ class PermissionsRationaleActivity : ComponentActivity() {
                         Text("How Core Health uses your health data", style = MaterialTheme.typography.headlineSmall)
                         Text(
                             "Core Health reads measurements from your CORE C1 watch over Bluetooth (heart rate, steps, " +
-                                "blood oxygen, blood pressure, sleep, calories and distance) and writes them to Health Connect " +
-                                "so your other health apps can show them.",
+                                "blood oxygen, blood pressure, sleep, calories and distance), and your weight from your bathroom scale " +
+                                "or typed in by you. It writes them to Health Connect so your other health apps can show them.",
                         )
                         Text(
                             "Core Health only writes data. It does not read your existing Health Connect data, and it does not " +

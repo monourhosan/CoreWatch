@@ -55,6 +55,8 @@ class InsightsTest {
         // The lowest three in a row are (62 + 62 + 38) / 3 = 54, not 38.
         assertEquals(54, HeartMath.resting(s))
         assertNull("too few samples", HeartMath.resting(s.take(5)))
+        val slipped = (0..5).map { 10_000_000L + it * 60_000L to 41.0 }
+        assertEquals("minutes of a workout are no rest", 54, HeartMath.resting((s + slipped).sortedBy { it.first }))
     }
 
     @Test fun `load counts only above rest and grows with intensity`() {
@@ -106,7 +108,11 @@ class InsightsTest {
         val bad = Scores.readiness(days + day(0, good.copy(sleepMin = 240, sleepScore = 40, nightHr = 66)), 10, 480)!!
         assertTrue("was ${fine.score}", fine.score >= 85)
         assertTrue("was ${bad.score}", bad.score < 50)
-        assertEquals("Low", bad.word)
+        assertEquals("Push", fine.word)
+        assertEquals("Easy", bad.word)
+        assertEquals("the heart rate pulls it down most", "Night heart rate", bad.pull!!.name)
+        assertEquals(10, bad.nights)
+        assertEquals("body signs allow no hard day", "Rest", fine.atMost(com.corewatch.companion.insights.DayWord.REST).word)
         assertNull("no night, no readiness", Scores.readiness(days + day(0), 10, 480))
     }
 
@@ -115,7 +121,7 @@ class InsightsTest {
         assertEquals("Learning", status(List(7) { 30.0 }))
         assertEquals("On track", status(List(28) { 30.0 }))
         assertEquals("Easing off", status(List(21) { 30.0 } + List(7) { 5.0 }))
-        assertEquals("Too much too soon", status(List(21) { 10.0 } + List(7) { 60.0 }))
+        assertEquals("Much more than usual", status(List(21) { 10.0 } + List(7) { 60.0 }))
         assertEquals("a jump from almost nothing is no alarm", "Building fast", status(List(21) { 5.0 } + List(7) { 40.0 }))
         assertEquals("Very light", status(List(28) { 0.0 }))
     }
@@ -272,14 +278,16 @@ class InsightsTest {
 
     @Test fun `a habit is compared with the nights after it`() {
         val logs = mutableListOf<LogEntry>()
-        val days = (12 downTo 0).map { ago -> day(ago, DayFacts("", sleepScore = if ((ago + 1) % 2 == 0) 60 else 80)) }
+        val days = (24 downTo 0).map { ago -> day(ago, DayFacts("", sleepScore = if ((ago + 1) % 2 == 0) 60 else 80)) }
         // On even days ago the habit was there; the night after it (one day later) scored 60 or 80.
-        (12 downTo 1).forEach { ago -> logs += LogEntry(LogKind.HABIT, ms(today.minusDays(ago.toLong()), 20), if (ago % 2 == 0) 1.0 else 0.0, text = "Coffee") }
+        (24 downTo 1).forEach { ago -> logs += LogEntry(LogKind.HABIT, ms(today.minusDays(ago.toLong()), 20), if (ago % 2 == 0) 1.0 else 0.0, text = "Coffee") }
         val e = Journal.effects(Logs(logs), days, zone).single()
-        assertTrue(e.known)
-        val yes = days.filter { d -> val ago = today.toEpochDay() - d.date.toEpochDay(); (ago + 1) % 2 == 0L && ago < 12 }.map { it.sleepScore!! }.average()
+        assertTrue(e.known && e.clear)
+        val yes = days.filter { d -> val ago = today.toEpochDay() - d.date.toEpochDay(); (ago + 1) % 2 == 0L && ago < 24 }.map { it.sleepScore!! }.average()
         assertEquals(if (yes == 60.0) -20 else 20, e.sleepDiff)
-        assertFalse("three days are not enough", Journal.effects(Logs(logs.take(6)), days, zone).single().known)
+        assertFalse("nine days are not enough", Journal.effects(Logs(logs.take(18)), days, zone).single().known)
+        val same = days.mapIndexed { i, d -> d.copy(sleepScore = 70 + i * 7 % 11) }
+        assertFalse("a small difference can be chance", Journal.effects(Logs(logs), same, zone).single().clear)
     }
 
     @Test fun `the cycle length is learned from the starts`() {
@@ -311,14 +319,13 @@ class InsightsTest {
         assertEquals("7 h 30 min", Metric.SLEEP.withUnit(7.5))
     }
 
-    @Test fun `a workout shows zones, load and recovery`() {
+    @Test fun `a workout shows zones and load`() {
         val start = ms(today, 18)
         val end = start + 30 * 60_000L
         val w = Reading("w", ReadingType.EXERCISE, start, 30.0, endTime = end, workout = Workout(8, 4000, 300, 5000, 150, 170, 100))
-        val hr = (0..30).map { Reading("m$it", ReadingType.HEART_RATE, start + it * 60_000L, 150.0) } + Reading("after", ReadingType.HEART_RATE, end + 2 * 60_000L, 118.0)
+        val hr = (0..30).map { Reading("m$it", ReadingType.HEART_RATE, start + it * 60_000L, 150.0) }
         val d = WorkoutDetail.of(w, Readings(hr + w), 60, man)
         assertEquals(30, d.zones.sum())
-        assertEquals(32, d.recovery)
         assertTrue(d.load > 30)
         assertEquals("6:00 /km", Progress.pace(w))
         val without = WorkoutDetail.of(w, Readings(listOf(w)), 60, man)

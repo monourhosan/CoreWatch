@@ -6,7 +6,7 @@ import kotlin.math.min
 /** What the island is about: decides its icon, its colour and the word in the small pill. */
 enum class IslandKind(val short: String) {
     MOVE("Move"), WATER("Water"), HEART("Heart"), WEEK("Week"), GOAL("Goal"), BADGE("Badge"), MEDICINE("Medicine"), ALARM("Alarm"),
-    BATTERY("Battery"), SLEEP("Sleep"), BEDTIME("Bedtime"), WORKOUT("Workout"), FACE("Watch face"),
+    BATTERY("Battery"), SLEEP("Sleep"), BEDTIME("Bedtime"), WORKOUT("Workout"), FACE("Watch face"), WEIGHT("Weight"), FAST("Fasting"),
 }
 
 /**

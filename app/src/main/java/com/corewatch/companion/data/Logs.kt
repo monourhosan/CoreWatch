@@ -25,7 +25,7 @@ import java.util.UUID
 enum class LogKind {
     /** value = ml */
     WATER,
-    /** value = kg, value2 = body fat % */
+    /** value = kg, value2 = body fat % when it was typed in, text = note, extra = what the scale sent (see scale.Weighing) */
     WEIGHT,
     /** text = name, value = kcal, extra = "protein;carbs;fat" in grams, value2 = meal (0 breakfast … 3 snack) */
     FOOD,
@@ -49,6 +49,14 @@ enum class LogKind {
     PLAN,
     /** A badge, on the day it was earned. extra = badge id */
     BADGE,
+    /** Rest mode for days of illness. value = 1 on the day it begins, 0 on the day it is over. One per day. See RestMode. */
+    REST,
+    /** Somebody else's weight from the shared scale. Like WEIGHT, but text = that person's id, empty = nobody has said yet whose it is */
+    GUEST_WEIGHT,
+    /** Tape measure. text = part of the body (see scale.Part), value = cm */
+    MEASURE,
+    /** A fast that is over. time = its start, value = minutes, value2 = planned hours */
+    FAST,
 }
 
 data class LogEntry(
@@ -173,14 +181,12 @@ class LogRepository(context: Context, private val scope: CoroutineScope) {
             .onFailure { Log.e(TAG, "Couldn't save ${items.size} log entries", it) }
     }
 
-    fun remove(vararg id: String) {
-        scope.launch {
-            onWorker {
-                runCatching { db.remove(id.toList()) }
-                    .onSuccess { id.forEach { byId.remove(it) }; publish() }
-                    .onFailure { Log.e(TAG, "Couldn't delete a log entry", it) }
-            }
-        }
+    fun remove(vararg id: String) { scope.launch { delete(id.toList()) } }
+
+    suspend fun delete(ids: List<String>) = onWorker {
+        runCatching { db.remove(ids) }
+            .onSuccess { ids.forEach { byId.remove(it) }; publish() }
+            .onFailure { Log.e(TAG, "Couldn't delete a log entry", it) }
     }
 
     /** Results of earlier days, also of those whose readings are too old to be in memory. */

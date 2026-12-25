@@ -67,6 +67,7 @@ class Nudges(private val app: Context, private val hub: WatchHub) {
         set(CODE_CLOCK, NudgeRules.next(others, now)?.first?.toInstant()?.toEpochMilli()) { t, i ->
             alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, i)
         }
+        set(CODE_FAST, hub.fast.value?.end?.takeIf { it > System.currentTimeMillis() }) { t, i -> alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, i) }
     }
 
     private fun set(code: Int, at: Long?, exact: (Long, PendingIntent) -> Unit) {
@@ -81,6 +82,7 @@ class Nudges(private val app: Context, private val hub: WatchHub) {
     }
 
     private suspend fun onDue(code: Int, at: Long) {
+        if (code == CODE_FAST) { hub.fast.value?.takeIf { it.end <= System.currentTimeMillis() + 60_000 }?.let { showFastDone(it.hours) }; return }
         val time = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
         // Far too late (the phone was off): an alarm or a glass of water from hours ago helps nobody.
         val late = System.currentTimeMillis() - at > 60 * 60_000L
@@ -94,7 +96,9 @@ class Nudges(private val app: Context, private val hub: WatchHub) {
             when (e.kind) {
                 NudgeKind.MEDICINE -> showMedicine(e.id!!, e.minute)
                 NudgeKind.WATER -> if (!late) showWater()
-                else -> {
+                NudgeKind.WEIGH -> if (!late && hub.logs.data.value.on(LogKind.WEIGHT, LocalDate.now()).isEmpty()) showWeighTime()
+                NudgeKind.FAST -> if (!late && hub.fast.value == null) showFastTime()
+                NudgeKind.WEEK, NudgeKind.ALARM -> {
                     // The phone may have started the app only for this: give the numbers a moment.
                     withTimeoutOrNull(8_000) { hub.insights.filterNotNull().first() }
                     showWeek()
@@ -139,8 +143,40 @@ class Nudges(private val app: Context, private val hub: WatchHub) {
         notify(ID_WEEK, IslandKind.WEEK, "Your week in numbers", parts.joinToString(", ") + ".", "report")
     }
 
+    private fun showWeighTime() = notify(
+        ID_WEIGH, IslandKind.WEIGHT, "Time to weigh yourself", if (prefs.scaleAddress.isEmpty()) "Best in the morning, before breakfast." else "Just step on the scale, the app takes in the weight on its own.", "weight",
+    )
+
+    private fun showFastTime() {
+        val start = PendingIntent.getBroadcast(app, ID_FAST, Intent(app, Receiver::class.java).setAction(ACTION_FAST), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        notify(ID_FAST, IslandKind.FAST, "Time to start your fast", "${prefs.fastHours} hours without food from now on.", "fasting", listOf("Start now" to start))
+    }
+
+    private fun showFastDone(hours: Int) {
+        notify(ID_FAST, IslandKind.FAST, "Fast complete", "You went $hours hours without food. End it in the app when you eat.", "fasting", short = "$hours h")
+        buzzIfWanted()
+    }
+
+    /** A weight that came from the scale while the app was closed. */
+    fun showWeighed(e: LogEntry, before: LogEntry?) {
+        val kg = "%.1f kg".format(e.value)
+        val who = prefs.people.firstOrNull { it.id == e.text }?.name
+        if (e.kind == LogKind.GUEST_WEIGHT && who == null) {
+            notify(ID_WEIGHED, IslandKind.WEIGHT, "Whose weight is this?", "$kg doesn't fit anybody's last weight. Tap to say whose it is.", "weight", short = kg, lockedTitle = "A new weight")
+            return
+        }
+        val change = before?.let { b ->
+            val d = (Math.round(e.value * 10) - Math.round(b.value * 10)) / 10.0
+            if (kotlin.math.abs(d) < 0.05) "The same as last time." else "%.1f kg %s than last time.".format(kotlin.math.abs(d), if (d > 0) "more" else "less")
+        } ?: "Your first weight from the scale."
+        notify(ID_WEIGHED, IslandKind.WEIGHT, if (who == null) kg else "$who: $kg", change, if (who == null) "weight" else "person:${e.text}", short = kg, lockedTitle = "A new weight")
+    }
+
     /** Debug builds: shows a reminder now, to see how it looks. */
     fun showTest(kind: String) = when (kind) {
+        "weigh" -> showWeighTime()
+        "fast" -> showFastTime()
+        "fast_done" -> showFastDone(prefs.fastHours)
         "move" -> showMove(90)
         "water" -> showWater()
         else -> showHeart(130)
@@ -157,7 +193,7 @@ class Nudges(private val app: Context, private val hub: WatchHub) {
         if (s.move) {
             val hour = now.withMinute(0).withSecond(0).withNano(0).toInstant().toEpochMilli()
             val steps = data.since(ReadingType.STEPS, hour).sumOf { it.value }.toInt()
-            if (NudgeRules.moveDue(now, steps, hub.worn.value, workout, prefs.lastMoveShown)) {
+            if (NudgeRules.moveDue(now, steps, hub.worn.value, workout, prefs.lastMoveShown, hub.resting)) {
                 prefs.lastMoveShown = NudgeRules.hourKey(now)
                 showMove(steps)
             }
@@ -187,7 +223,7 @@ class Nudges(private val app: Context, private val hub: WatchHub) {
         val s = prefs.nudges
         if (x.today.steps >= x.goals.steps && prefs.lastGoalShown != x.today.day) {
             prefs.lastGoalShown = x.today.day
-            if (s.cheer) notify(ID_GOAL, IslandKind.GOAL, "Step goal reached", "%,d steps today. Well done!".format(x.today.steps), "move")
+            if (s.cheer && !x.restMode.on) notify(ID_GOAL, IslandKind.GOAL, "Step goal reached", "%,d steps today. Well done!".format(x.today.steps), "move")
         }
         val kept = hub.logs.data.value.takeIf { it.loaded }?.of(LogKind.BADGE)?.mapNotNull { it.extra }?.toSet() ?: return
         val fresh = x.badges.filter { it.earned != null && it.id !in kept }
@@ -321,6 +357,7 @@ class Nudges(private val app: Context, private val hub: WatchHub) {
                 }
                 ACTION_STOP -> n.stopRinging()
                 ACTION_SNOOZE -> n.snooze()
+                ACTION_FAST -> { if (hub.fast.value == null) hub.startFast(); n.clear(ID_FAST) }
                 ACTION_WATER -> { hub.logs.add(LogEntry(LogKind.WATER, System.currentTimeMillis(), 250.0)); n.clear(ID_WATER) }
                 ACTION_TAKEN -> {
                     val id = intent.getStringExtra(EXTRA_ID) ?: return
@@ -342,6 +379,7 @@ class Nudges(private val app: Context, private val hub: WatchHub) {
         private const val ACTION_SNOOZE = "com.corewatch.ALARM_SNOOZE"
         private const val ACTION_WATER = "com.corewatch.DRANK"
         private const val ACTION_TAKEN = "com.corewatch.TAKEN"
+        private const val ACTION_FAST = "com.corewatch.FAST"
         private const val EXTRA_AT = "at"
         private const val EXTRA_CODE = "code"
         private const val EXTRA_ID = "id"
@@ -350,6 +388,7 @@ class Nudges(private val app: Context, private val hub: WatchHub) {
         private const val CODE_ALARM = 21
         private const val CODE_CLOCK = 22
         private const val CODE_MEDICINE = 23
+        private const val CODE_FAST = 24
         private const val ID_MOVE = 31
         private const val ID_WATER = 32
         private const val ID_HEART = 33
@@ -357,6 +396,9 @@ class Nudges(private val app: Context, private val hub: WatchHub) {
         private const val ID_GOAL = 35
         private const val ID_BADGE = 36
         private const val ID_ALARM = 37
+        private const val ID_WEIGH = 38
+        private const val ID_WEIGHED = 39
+        private const val ID_FAST = 40
         private fun medicineNotification(id: String, minute: Int) = 10_000 + Math.floorMod("$id@$minute".hashCode(), 50_000)
     }
 }

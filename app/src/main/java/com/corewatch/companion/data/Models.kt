@@ -15,6 +15,8 @@ enum class ReadingType(val label: String, val unit: String) {
     RESTING_HEART_RATE("Resting heart rate", "bpm"),
     /** A workout the watch recorded. [Reading.value] is the duration in minutes, [Reading.workout] the details. */
     EXERCISE("Workout", "min"),
+    /** Steps in one minute of a workout the watch recorded; [Reading.value2] has the metres. Only used in this app. */
+    CADENCE("Steps by the minute", "steps/min"),
 }
 
 /** The totals the watch keeps for one workout (exercise report 0x0115). */

@@ -160,6 +160,7 @@ fun HealthScreen(
         }
         "kcal" -> Page("Calories", modifier, { page = null }) {
             DayTotalsPage(of(ReadingType.CALORIES), kcal, today, ActivityOrange, unit = "kcal") { "${it.toInt()}" }
+            Dim("This is the watch's own count of what moving adds. Everything you burn, hour by hour, is on the Today tab under Calories burned.")
         }
         "dist" -> Page("Distance", modifier, { page = null }) {
             DayTotalsPage(of(ReadingType.DISTANCE), meters, today, ActivityOrange, unit = "km") { "%.2f".format(it / 1000) }

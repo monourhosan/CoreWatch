@@ -119,16 +119,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val glucoseMg = MutableStateFlow(prefs.glucoseMg)
     fun setGlucoseMg(on: Boolean) { prefs.glucoseMg = on; glucoseMg.value = on }
 
-    fun logWeight(kg: Double, fat: Double?) {
-        logs.add(LogEntry(LogKind.WEIGHT, System.currentTimeMillis(), kg, fat))
-        setProfile(profile.value.copy(weightKg = kg.toFloat()))
-    }
+    fun logWeight(kg: Double, fat: Double?) = hub.logWeight(kg, fat)
 
     val medicines = MutableStateFlow(prefs.medicines)
     fun setMedicines(list: List<Medicine>) { prefs.medicines = list; medicines.value = list; hub.nudges.schedule() }
 
     val habits = MutableStateFlow(prefs.habits)
     fun setHabits(list: List<String>) { val l = list.map { it.trim() }.filter { it.isNotEmpty() }.distinct(); prefs.habits = l; habits.value = l }
+
+    fun setResting(on: Boolean) = hub.setResting(on)
+    fun setFreeDays(bits: Int) { prefs.freeDays = bits; hub.goalsChanged() }
+
+    /** Headlines that were on the screen, with the day. They stay for that day and then keep quiet for a while. */
+    val headlinesSeen = MutableStateFlow(prefs.headlinesSeen)
+    fun sawHeadlines(ids: List<String>, day: LocalDate) {
+        val seen = headlinesSeen.value
+        if (ids.all { seen[it] == day.toString() }) return
+        val oldest = day.minusDays(30).toString()
+        val now = seen.filterValues { it >= oldest } + ids.associateWith { day.toString() }
+        prefs.headlinesSeen = now; headlinesSeen.value = now
+    }
+
+    /** When each page of the Today tab was last opened. At first a few that everybody needs count as opened. */
+    val toolsUsed = MutableStateFlow(prefs.toolsUsed.ifEmpty { STARTERS.associateWith { LocalDate.now().toString() }.also { prefs.toolsUsed = it } })
+    fun usedTool(key: String) {
+        val day = LocalDate.now().toString()
+        if (toolsUsed.value[key] == day) return
+        val now = toolsUsed.value + (key to day)
+        prefs.toolsUsed = now; toolsUsed.value = now
+    }
 
     val hiddenTools = MutableStateFlow(prefs.hiddenTools)
     fun setHiddenTools(s: Set<String>) { prefs.hiddenTools = s; hiddenTools.value = s }
@@ -146,14 +165,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Reminders ----------
 
-    data class ReminderSettings(val morning: Boolean, val battery: Boolean, val bedtime: Boolean, val wakeMinute: Int)
+    data class ReminderSettings(val morning: Boolean, val battery: Boolean, val bedtime: Boolean, val wakeMinute: Int, val signs: Boolean = true, val minorSigns: Boolean = false)
 
-    private fun readReminders() = ReminderSettings(prefs.remindMorning, prefs.remindBattery, prefs.remindBedtime, prefs.wakeMinute)
+    private fun readReminders() = ReminderSettings(prefs.remindMorning, prefs.remindBattery, prefs.remindBedtime, prefs.wakeMinute, prefs.remindSigns, prefs.remindMinor)
     private val _reminders = MutableStateFlow(readReminders())
     val reminders: StateFlow<ReminderSettings> = _reminders.asStateFlow()
 
     fun setReminders(s: ReminderSettings) {
         prefs.remindMorning = s.morning; prefs.remindBattery = s.battery; prefs.remindBedtime = s.bedtime
+        prefs.remindSigns = s.signs; prefs.remindMinor = s.minorSigns
         prefs.wakeMinute = Math.floorMod(s.wakeMinute, 1440)
         _reminders.value = readReminders()
         hub.goalsChanged()
@@ -561,4 +581,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun todayStart(): Long = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    private companion object {
+        /** The pages that a new user finds on the Today tab. */
+        val STARTERS = listOf("walking", "burn", "signs", "vitals", "regular", "plan", "load", "workouts", "journal", "water", "trends", "calendar", "coach")
+    }
 }

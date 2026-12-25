@@ -16,5 +16,8 @@ object Sports {
             "125=Marathon,133=Spinning,144=Open water swimming,145=Pool swimming,146=Indoor swimming"
         ).split(',').associate { it.substringBefore('=').toInt() to it.substringAfter('=') }
 
+    private val WALKS = setOf(0, 11, 12, 30, 31, 38)
+    fun isWalk(code: Int): Boolean = code in WALKS
+
     fun name(code: Int): String = names[code] ?: "Workout (type $code)"
 }
